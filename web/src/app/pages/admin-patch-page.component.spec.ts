@@ -567,6 +567,40 @@ describe('AdminPatchPageComponent - Clipboard Paste', () => {
     expect(window.open).toHaveBeenCalledWith('https://howlongtobeat.com', '_blank', 'noopener,noreferrer');
   });
 
+  it('focuses playTimeInput immediately on openHowLongToBeat and once again when returning to the window', () => {
+    fixture.detectChanges();
+    const c = component as any;
+    spyOn(window, 'open');
+    const playTimeEl = fixture.nativeElement.querySelector('input[formControlName="playTime"]') as HTMLInputElement;
+    const focusSpy = spyOn(playTimeEl, 'focus');
+
+    c.openHowLongToBeat();
+    expect(focusSpy).toHaveBeenCalledTimes(1);
+
+    window.dispatchEvent(new Event('focus'));
+    expect(focusSpy).toHaveBeenCalledTimes(2);
+
+    // One-shot: subsequent focus/visibilitychange events should not re-focus
+    window.dispatchEvent(new Event('focus'));
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(focusSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('cleans up HLTB return-focus listeners on destroy', () => {
+    fixture.detectChanges();
+    const c = component as any;
+    spyOn(window, 'open');
+    const playTimeEl = fixture.nativeElement.querySelector('input[formControlName="playTime"]') as HTMLInputElement;
+    const focusSpy = spyOn(playTimeEl, 'focus');
+
+    c.openHowLongToBeat();
+    expect(focusSpy).toHaveBeenCalledTimes(1);
+
+    fixture.destroy();
+    window.dispatchEvent(new Event('focus'));
+    expect(focusSpy).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects save when user is not admin', async () => {
     const authService = TestBed.inject(AuthService);
     spyOn(authService, 'isAdmin').and.returnValue(false);
@@ -1649,7 +1683,9 @@ describe('AdminPatchPageComponent - Quick Tags', () => {
       expect(window.localStorage.getItem(AdminPatchPageComponent.navRailStorageKey)).toBe('false');
     });
 
-    it('restores collapsed state from localStorage on readInitialNavRailCollapsed', () => {
+    it('restores collapsed state from localStorage on readInitialNavRailCollapsed on desktop', () => {
+      spyOn(window, 'matchMedia').and.returnValue({ matches: false } as MediaQueryList);
+
       window.localStorage.setItem(AdminPatchPageComponent.navRailStorageKey, 'true');
       expect((AdminPatchPageComponent as any).readInitialNavRailCollapsed()).toBeTrue();
 
@@ -1658,6 +1694,21 @@ describe('AdminPatchPageComponent - Quick Tags', () => {
 
       window.localStorage.removeItem(AdminPatchPageComponent.navRailStorageKey);
       expect((AdminPatchPageComponent as any).readInitialNavRailCollapsed()).toBeFalse();
+    });
+
+    it('defaults navRailCollapsed to true on mobile regardless of localStorage and does not overwrite localStorage when toggled', () => {
+      spyOn(window, 'matchMedia').and.returnValue({ matches: true } as MediaQueryList);
+
+      window.localStorage.setItem(AdminPatchPageComponent.navRailStorageKey, 'false');
+      expect((AdminPatchPageComponent as any).readInitialNavRailCollapsed()).toBeTrue();
+
+      const mobileFixture = TestBed.createComponent(AdminPatchPageComponent);
+      const mobileComp = mobileFixture.componentInstance as any;
+      expect(mobileComp.navRailCollapsed()).toBeTrue();
+
+      mobileComp.toggleNavRail();
+      expect(mobileComp.navRailCollapsed()).toBeFalse();
+      expect(window.localStorage.getItem(AdminPatchPageComponent.navRailStorageKey)).toBe('false');
     });
 
     it('has 7 configured navigation sections with correct mappings', () => {

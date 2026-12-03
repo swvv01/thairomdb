@@ -109,9 +109,18 @@ export class AdminPatchPageComponent implements OnInit {
   }
 
   static readonly navRailStorageKey = 'thairomdb_admin_nav_rail_collapsed';
+  static readonly navRailMobileQuery = '(max-width: 900px)';
+
+  private static isMobileViewport(): boolean {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return false;
+    }
+    return window.matchMedia(AdminPatchPageComponent.navRailMobileQuery).matches;
+  }
 
   private static readInitialNavRailCollapsed(): boolean {
     if (typeof window === 'undefined') return false;
+    if (AdminPatchPageComponent.isMobileViewport()) return true;
     try {
       return window.localStorage.getItem(AdminPatchPageComponent.navRailStorageKey) === 'true';
     } catch {
@@ -175,12 +184,14 @@ export class AdminPatchPageComponent implements OnInit {
   protected toggleNavRail(): void {
     this.navRailCollapsed.update(v => {
       const next = !v;
-      try {
-        if (typeof window !== 'undefined') {
-          window.localStorage.setItem(AdminPatchPageComponent.navRailStorageKey, String(next));
+      if (!AdminPatchPageComponent.isMobileViewport()) {
+        try {
+          if (typeof window !== 'undefined') {
+            window.localStorage.setItem(AdminPatchPageComponent.navRailStorageKey, String(next));
+          }
+        } catch {
+          // ignore localStorage write errors
         }
-      } catch {
-        // ignore localStorage write errors
       }
       return next;
     });
@@ -267,6 +278,7 @@ export class AdminPatchPageComponent implements OnInit {
     this.initializeFilenameGeneration();
     this.destroyRef.onDestroy(() => {
       this.saveAbortController?.abort();
+      this.cleanupHltbReturnFocusListener?.();
     });
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       const id = params.get('id');
@@ -657,12 +669,45 @@ export class AdminPatchPageComponent implements OnInit {
     this.form.controls.playTimeFull.markAsDirty();
   }
 
+  private cleanupHltbReturnFocusListener: (() => void) | null = null;
+
+  private registerHltbReturnFocusListener(): void {
+    this.cleanupHltbReturnFocusListener?.();
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+    const cleanup = () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('focus', onWindowFocus);
+      if (this.cleanupHltbReturnFocusListener === cleanup) {
+        this.cleanupHltbReturnFocusListener = null;
+      }
+    };
+    const handleReturn = () => {
+      cleanup();
+      this.playTimeInput?.nativeElement?.focus();
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        handleReturn();
+      }
+    };
+    const onWindowFocus = () => {
+      handleReturn();
+    };
+
+    this.cleanupHltbReturnFocusListener = cleanup;
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('focus', onWindowFocus);
+  }
+
   protected openHowLongToBeat(): void {
     const rawTitle = this.form.controls.gameTitle.value;
     const title = rawTitle.replace(/[:-]/g, ' ').replace(/\s+/g, ' ').trim();
     const query = encodeURIComponent(encodeURIComponent(title));
     const url = title ? `https://howlongtobeat.com/?q=${query}` : 'https://howlongtobeat.com';
     window.open(url, '_blank', 'noopener,noreferrer');
+    this.focusElement(this.playTimeInput);
+    this.registerHltbReturnFocusListener();
   }
 
   protected async deletePatch(): Promise<void> {

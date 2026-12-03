@@ -169,8 +169,8 @@ describe('BrowsePageComponent - Load More Functionality', () => {
     const floatingBtn = fixture.nativeElement.querySelector('a.floating-action[routerLink="/add"]');
     expect(floatingBtn).toBeTruthy();
     expect(floatingBtn?.getAttribute('routerLink')).toBe('/add');
-    expect(floatingBtn?.getAttribute('target')).toBe('_blank');
-    expect(floatingBtn?.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(floatingBtn?.getAttribute('target')).toBeNull();
+    expect(floatingBtn?.getAttribute('rel')).toBeNull();
     expect(floatingBtn?.querySelector('i.fa-plus')).toBeTruthy();
   });
 
@@ -215,8 +215,8 @@ describe('BrowsePageComponent - Load More Functionality', () => {
     expect(children.length).toBe(3);
     expect(children[0].classList.contains('floating-action')).toBeTrue();
     expect(children[0].getAttribute('routerLink')).toBe('/add');
-    expect(children[0].getAttribute('target')).toBe('_blank');
-    expect(children[0].getAttribute('rel')).toBe('noopener noreferrer');
+    expect(children[0].getAttribute('target')).toBeNull();
+    expect(children[0].getAttribute('rel')).toBeNull();
     expect(children[1].classList.contains('floating-action')).toBeTrue();
     expect(children[1].getAttribute('aria-label')).toBe('ค้นหาเกม');
     expect(children[2].classList.contains('back-to-top')).toBeTrue();
