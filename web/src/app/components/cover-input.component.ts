@@ -110,6 +110,26 @@ export class CoverInputComponent {
     }
   }
 
+  protected isAndroidStandalonePwa(): boolean {
+    if (typeof navigator === 'undefined' || !/android/i.test(navigator.userAgent)) {
+      return false;
+    }
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return false;
+    }
+    return (
+      window.matchMedia('(display-mode: standalone)').matches ||
+      window.matchMedia('(display-mode: fullscreen)').matches ||
+      window.matchMedia('(display-mode: minimal-ui)').matches
+    );
+  }
+
+  protected buildAndroidChromeIntentUrl(httpsUrl: string): string {
+    const parsed = new URL(httpsUrl);
+    const hostAndPath = `${parsed.host}${parsed.pathname}${parsed.search}${parsed.hash}`;
+    return `intent://${hostAndPath}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(httpsUrl)};end`;
+  }
+
   protected searchCoverImage(): void {
     const title = this.gameTitle.trim();
     if (!title) {
@@ -118,7 +138,11 @@ export class CoverInputComponent {
     }
     const system = this.system.trim();
     const query = encodeURIComponent(`${title}${system ? ` ${system}` : ''} box art launchbox`);
-    window.open(`https://www.google.com/search?tbm=isch&q=${query}`, '_blank', 'noopener,noreferrer');
+    const searchUrl = `https://www.google.com/search?tbm=isch&q=${query}`;
+    const targetUrl = this.isAndroidStandalonePwa()
+      ? this.buildAndroidChromeIntentUrl(searchUrl)
+      : searchUrl;
+    window.open(targetUrl, '_blank', 'noopener,noreferrer');
   }
 
   @HostListener('document:paste', ['$event'])

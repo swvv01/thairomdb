@@ -116,6 +116,11 @@ The app uses a No-Cache Pass-Through Service Worker (`web/src/ngsw-worker.js`) s
 - Keep `ngsw-worker.js` as a network pass-through (do not call `event.respondWith()` or re-enable `@angular/service-worker` caching without an explicit `SwUpdate` reload flow).
 - Keep `Cache-Control: no-cache, no-store, must-revalidate` in `web/src/_headers` for `/`, `/index.html`, and `/ngsw-worker.js`, and keep `updateViaCache: 'none'` in `web/src/index.html`.
 
+## PWA Return-Focus Guardrail
+
+Never attach `visibilitychange` or `window.focus` listeners to programmatically `.focus()` form inputs after opening an external tab/window (e.g. `window.open(..., '_blank')`). In installed PWAs and mobile Custom Tabs/WebViews, calling `.focus()` on tab-return lifecycle events can corrupt touch/click hit-testing and leave textboxes unclickable as if blocked by an invisible overlay. Only call `.focus()` synchronously within the user gesture handler if needed.
+- **Android PWA External Chrome Links**: When an external link in the installed Android PWA (`display: standalone`) needs to open in the full Chrome app so users can switch apps to copy data back (e.g., `/add` "ค้นหารูปภาพ"), detect Android standalone mode (`/android/i` + `display-mode: standalone|fullscreen|minimal-ui`) and open `intent://<host><path><search><hash>#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=<encodedHttpsUrl>;end` via `window.open(..., '_blank', 'noopener,noreferrer')` (avoid `window.location.href` so dirty-form `beforeunload` guards are not triggered). Keep quick-glance links (such as HLTB) as standard `https://` `window.open` Custom Tabs.
+
 
 
 

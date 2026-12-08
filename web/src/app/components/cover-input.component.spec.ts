@@ -200,4 +200,51 @@ describe('CoverInputComponent', () => {
     expect(fakeEvent.preventDefault).not.toHaveBeenCalled();
     expect((component as any).process).not.toHaveBeenCalled();
   });
+
+  describe('searchCoverImage', () => {
+    it('sets error and does not open window when gameTitle is blank', () => {
+      const openSpy = spyOn(window, 'open');
+      component.gameTitle = '   ';
+
+      component['searchCoverImage']();
+
+      expect(component['error']()).toBe('กรุณาระบุชื่อเกมก่อนค้นหารูปภาพ');
+      expect(openSpy).not.toHaveBeenCalled();
+    });
+
+    it('opens standard Google Images URL when not in Android standalone PWA', () => {
+      const openSpy = spyOn(window, 'open');
+      spyOn(component as any, 'isAndroidStandalonePwa').and.returnValue(false);
+      component.gameTitle = 'Chrono Trigger';
+      component.system = 'SNES';
+
+      component['searchCoverImage']();
+
+      const expectedQuery = encodeURIComponent('Chrono Trigger SNES box art launchbox');
+      expect(openSpy).toHaveBeenCalledWith(
+        `https://www.google.com/search?tbm=isch&q=${expectedQuery}`,
+        '_blank',
+        'noopener,noreferrer'
+      );
+    });
+
+    it('opens Android Chrome intent:// URL when in Android standalone PWA', () => {
+      const openSpy = spyOn(window, 'open');
+      spyOn(component as any, 'isAndroidStandalonePwa').and.returnValue(true);
+      component.gameTitle = 'Chrono Trigger';
+      component.system = 'SNES';
+
+      component['searchCoverImage']();
+
+      const expectedQuery = encodeURIComponent('Chrono Trigger SNES box art launchbox');
+      const expectedHttpsUrl = `https://www.google.com/search?tbm=isch&q=${expectedQuery}`;
+      const expectedIntentUrl = `intent://www.google.com/search?tbm=isch&q=${expectedQuery}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(expectedHttpsUrl)};end`;
+
+      expect(openSpy).toHaveBeenCalledWith(
+        expectedIntentUrl,
+        '_blank',
+        'noopener,noreferrer'
+      );
+    });
+  });
 });

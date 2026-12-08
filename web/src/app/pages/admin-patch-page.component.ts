@@ -43,6 +43,7 @@ export class AdminPatchPageComponent implements OnInit {
   @ViewChild('translatorInput') private translatorInput?: ElementRef<HTMLInputElement>;
   @ViewChild('systemInput') private systemInput?: ElementRef<HTMLInputElement>;
   @ViewChild('gameTitleInput') private gameTitleInput?: ElementRef<HTMLInputElement>;
+  @ViewChild('patchToolInput') private patchToolInput?: ElementRef<HTMLInputElement>;
   @ViewChild('patchFileUrlInput') private patchFileUrlInput?: ElementRef<HTMLInputElement>;
   @ViewChild('updateDateInput') private updateDateInput?: ElementRef<HTMLInputElement>;
   private readonly route = inject(ActivatedRoute);
@@ -278,7 +279,6 @@ export class AdminPatchPageComponent implements OnInit {
     this.initializeFilenameGeneration();
     this.destroyRef.onDestroy(() => {
       this.saveAbortController?.abort();
-      this.cleanupHltbReturnFocusListener?.();
     });
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       const id = params.get('id');
@@ -440,7 +440,9 @@ export class AdminPatchPageComponent implements OnInit {
     if (!hasPatchFileUrl && !hasPatchTool) {
       this.form.markAllAsTouched();
       this.status.show('กรุณากรอก Patch หรือ Patch Tool ก่อนบันทึก', 'error');
-      this.focusElement(this.patchFileUrlInput);
+      const translator = this.translatorOptions.find((item) => item.id === this.form.controls.translatorId.value);
+      const targetInput = translator?.modTool?.trim() ? this.patchToolInput : this.patchFileUrlInput;
+      this.focusElement(targetInput);
       return;
     }
 
@@ -669,37 +671,6 @@ export class AdminPatchPageComponent implements OnInit {
     this.form.controls.playTimeFull.markAsDirty();
   }
 
-  private cleanupHltbReturnFocusListener: (() => void) | null = null;
-
-  private registerHltbReturnFocusListener(): void {
-    this.cleanupHltbReturnFocusListener?.();
-    if (typeof window === 'undefined' || typeof document === 'undefined') return;
-
-    const cleanup = () => {
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      window.removeEventListener('focus', onWindowFocus);
-      if (this.cleanupHltbReturnFocusListener === cleanup) {
-        this.cleanupHltbReturnFocusListener = null;
-      }
-    };
-    const handleReturn = () => {
-      cleanup();
-      this.playTimeInput?.nativeElement?.focus();
-    };
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        handleReturn();
-      }
-    };
-    const onWindowFocus = () => {
-      handleReturn();
-    };
-
-    this.cleanupHltbReturnFocusListener = cleanup;
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    window.addEventListener('focus', onWindowFocus);
-  }
-
   protected openHowLongToBeat(): void {
     const rawTitle = this.form.controls.gameTitle.value;
     const title = rawTitle.replace(/[:-]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -707,7 +678,6 @@ export class AdminPatchPageComponent implements OnInit {
     const url = title ? `https://howlongtobeat.com/?q=${query}` : 'https://howlongtobeat.com';
     window.open(url, '_blank', 'noopener,noreferrer');
     this.focusElement(this.playTimeInput);
-    this.registerHltbReturnFocusListener();
   }
 
   protected async deletePatch(): Promise<void> {

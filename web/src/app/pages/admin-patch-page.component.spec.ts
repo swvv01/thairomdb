@@ -567,7 +567,7 @@ describe('AdminPatchPageComponent - Clipboard Paste', () => {
     expect(window.open).toHaveBeenCalledWith('https://howlongtobeat.com', '_blank', 'noopener,noreferrer');
   });
 
-  it('focuses playTimeInput immediately on openHowLongToBeat and once again when returning to the window', () => {
+  it('focuses playTimeInput immediately on openHowLongToBeat without registering return-focus listeners', () => {
     fixture.detectChanges();
     const c = component as any;
     spyOn(window, 'open');
@@ -577,27 +577,8 @@ describe('AdminPatchPageComponent - Clipboard Paste', () => {
     c.openHowLongToBeat();
     expect(focusSpy).toHaveBeenCalledTimes(1);
 
-    window.dispatchEvent(new Event('focus'));
-    expect(focusSpy).toHaveBeenCalledTimes(2);
-
-    // One-shot: subsequent focus/visibilitychange events should not re-focus
     window.dispatchEvent(new Event('focus'));
     document.dispatchEvent(new Event('visibilitychange'));
-    expect(focusSpy).toHaveBeenCalledTimes(2);
-  });
-
-  it('cleans up HLTB return-focus listeners on destroy', () => {
-    fixture.detectChanges();
-    const c = component as any;
-    spyOn(window, 'open');
-    const playTimeEl = fixture.nativeElement.querySelector('input[formControlName="playTime"]') as HTMLInputElement;
-    const focusSpy = spyOn(playTimeEl, 'focus');
-
-    c.openHowLongToBeat();
-    expect(focusSpy).toHaveBeenCalledTimes(1);
-
-    fixture.destroy();
-    window.dispatchEvent(new Event('focus'));
     expect(focusSpy).toHaveBeenCalledTimes(1);
   });
 
@@ -1362,6 +1343,33 @@ describe('AdminPatchPageComponent - Clipboard Paste', () => {
 
       expect(statusMessageStub.show).toHaveBeenCalledWith('กรุณากรอก Patch หรือ Patch Tool ก่อนบันทึก', 'error');
       if (patchFileUrlInput) expect(patchFileUrlInput.focus).toHaveBeenCalled();
+      expect(patchRepositoryStub.create).not.toHaveBeenCalled();
+    });
+
+    it('focuses patchToolInput instead of patchFileUrlInput when selected translator has modTool', async () => {
+      fixture.detectChanges();
+      const c = component as any;
+      c.translatorOptions = [{ id: 'trans-tool', name: 'Tool Team', modTool: 'https://example.com/tool', autoPatchTool: false }];
+      c.form.controls.translatorId.setValue('trans-tool');
+      c.form.controls.system.setValue('SFC');
+      c.form.controls.gameTitle.setValue('Chrono Trigger');
+      c.form.controls.playTime.setValue(10);
+      c.form.controls.playTimeFull.setValue(20);
+      c.form.controls.patchFileUrl.setValue('   ');
+      c.form.controls.patchTool.setValue('   ');
+
+      const patchToolInput = c.patchToolInput?.nativeElement;
+      const patchFileUrlInput = c.patchFileUrlInput?.nativeElement;
+      expect(patchToolInput).toBeTruthy();
+      expect(patchFileUrlInput).toBeTruthy();
+      const toolFocusSpy = spyOn(patchToolInput, 'focus');
+      const fileFocusSpy = spyOn(patchFileUrlInput, 'focus');
+
+      await c.save();
+
+      expect(statusMessageStub.show).toHaveBeenCalledWith('กรุณากรอก Patch หรือ Patch Tool ก่อนบันทึก', 'error');
+      expect(toolFocusSpy).toHaveBeenCalled();
+      expect(fileFocusSpy).not.toHaveBeenCalled();
       expect(patchRepositoryStub.create).not.toHaveBeenCalled();
     });
 
