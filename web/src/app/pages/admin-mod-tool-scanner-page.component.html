@@ -1,0 +1,463 @@
+<main class="scanner-page-shell article-container pb-24 sm:pb-8">
+  <div class="scanner-card-wrap">
+    <!-- Card 1: Scanner Settings & Controls -->
+    <article class="scanner-card">
+      <header class="scanner-header">
+        <h1 class="scanner-title">สแกน <span>MOD TOOL</span></h1>
+        <p class="text-[var(--color-text-muted)] text-base leading-normal m-0">
+          ดึงรายชื่อเกมและเวอร์ชันล่าสุดจากเว็บ Mod Tool ของทีมแปลด้วย Gemini AI เพื่อเทียบกับฐานข้อมูล
+        </p>
+      </header>
+
+      <section class="mt-5 grid gap-4">
+        <div>
+          <label for="gemini-api-key-input" class="block font-bold text-base mb-1">
+            <i class="fa-solid fa-key mr-1" aria-hidden="true"></i>Gemini API Key (ไม่บังคับ - เว้นว่างเพื่อใช้ค่าจาก Worker)
+          </label>
+          <div class="flex flex-wrap gap-2">
+            <input
+              id="gemini-api-key-input"
+              class="scanner-input flex-1 min-w-[14rem]"
+              [type]="showApiKey() ? 'text' : 'password'"
+              [value]="apiKey()"
+              (input)="onApiKeyChange($any($event.target).value)"
+              placeholder="ใส่ AIza... เพื่อใช้แทนคีย์หลักของ Worker"
+              autocomplete="off"
+              [disabled]="scanning()" />
+            <button
+              type="button"
+              class="scanner-btn"
+              (click)="toggleShowApiKey()"
+              [attr.aria-label]="showApiKey() ? 'ซ่อน API Key' : 'แสดง API Key'">
+              <i class="fa-solid" [class.fa-eye]="!showApiKey()" [class.fa-eye-slash]="showApiKey()" aria-hidden="true"></i>
+            </button>
+            @if (apiKey()) {
+            <button
+              type="button"
+              class="scanner-btn"
+              (click)="clearApiKey()"
+              [disabled]="scanning()">
+              ล้างคีย์
+            </button>
+            }
+          </div>
+        </div>
+
+        <div>
+          <label for="gemini-model-select" class="block font-bold text-base mb-1">
+            <i class="fa-solid fa-microchip mr-1" aria-hidden="true"></i>โมเดล Gemini
+          </label>
+          <div class="flex flex-wrap gap-2">
+            <select
+              id="gemini-model-select"
+              class="scanner-input flex-1 min-w-[14rem]"
+              [value]="selectedModel()"
+              (change)="onModelChange($any($event.target).value)"
+              [disabled]="scanning() || loadingModels()">
+              @for (m of models(); track m.id) {
+              <option [value]="m.id" [selected]="m.id === selectedModel()">{{ m.displayName }} ({{ m.id }})</option>
+              }
+            </select>
+            <button
+              type="button"
+              class="scanner-btn"
+              (click)="refreshModels()"
+              [disabled]="scanning() || loadingModels()"
+              [attr.aria-busy]="loadingModels()">
+              <i class="fa-solid fa-rotate mr-1" [class.fa-spin]="loadingModels()" aria-hidden="true"></i>
+              {{ loadingModels() ? 'กำลังดึง…' : 'ดึงรายชื่อโมเดล' }}
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label for="translator-target-input" class="block font-bold text-base mb-1">
+            <i class="fa-solid fa-users mr-1" aria-hidden="true"></i>ทีมแปลเป้าหมาย
+          </label>
+          <div class="relative" (click)="$event.stopPropagation()">
+            <div class="flex flex-wrap gap-2">
+              <input
+                id="translator-target-input"
+                type="text"
+                class="scanner-input flex-1 min-w-[14rem]"
+                placeholder="พิมพ์ชื่อทีมแปลเพื่อค้นหา…"
+                [value]="translatorInputValue()"
+                (focus)="openTranslatorAutocomplete($event)"
+                (input)="onTranslatorSearchInput($any($event.target).value)"
+                (keydown.escape)="closeTranslatorAutocomplete()"
+                autocomplete="off"
+                role="combobox"
+                [attr.aria-expanded]="translatorAutocompleteOpen()"
+                aria-controls="scanner-translator-options"
+                [disabled]="scanning()" />
+              @if (selectedTranslatorId() !== 'all') {
+              <button
+                type="button"
+                class="scanner-btn"
+                (click)="selectAllTranslators()"
+                [disabled]="scanning()">
+                ทุกทีม
+              </button>
+              }
+            </div>
+
+            @if (translatorAutocompleteOpen()) {
+            <ul
+              id="scanner-translator-options"
+              role="listbox"
+              class="autocomplete-list absolute z-20 w-full mt-1 max-h-64 overflow-y-auto list-none p-0 m-0">
+              <li>
+                <button
+                  type="button"
+                  role="option"
+                  class="autocomplete-option w-full text-left px-3 py-2 text-base"
+                  [attr.aria-selected]="selectedTranslatorId() === 'all'"
+                  (click)="selectAllTranslators()">
+                  ทุกทีมที่มี Mod Tool ({{ modToolTranslators().length }} ทีม)
+                </button>
+              </li>
+              @for (t of filteredModToolTranslators(); track t.id) {
+              <li>
+                <button
+                  type="button"
+                  role="option"
+                  class="autocomplete-option w-full text-left px-3 py-2 text-base"
+                  [attr.aria-selected]="selectedTranslatorId() === t.id"
+                  (click)="selectTranslator(t)">
+                  {{ t.shortName }} - {{ t.name }}
+                </button>
+              </li>
+              } @empty {
+              <li class="px-3 py-2 text-base text-[var(--color-text-muted)]">ไม่พบทีมแปลที่ตรงกัน</li>
+              }
+            </ul>
+            }
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="max-content-chars-select" class="block font-bold text-base mb-1">
+              <i class="fa-solid fa-scissors mr-1" aria-hidden="true"></i>ขนาดเนื้อหาเว็บสูงสุด
+            </label>
+            <select
+              id="max-content-chars-select"
+              class="scanner-input"
+              (change)="onMaxContentCharsChange($any($event.target).value)"
+              [disabled]="scanning()">
+              <option value="15000" [selected]="maxContentChars() === 15000">15,000 ตัวอักษร (ประหยัดสุด)</option>
+              <option value="25000" [selected]="maxContentChars() === 25000">25,000 ตัวอักษร (แนะนำ)</option>
+              <option value="60000" [selected]="maxContentChars() === 60000">60,000 ตัวอักษร</option>
+              <option value="0" [selected]="maxContentChars() === 0">ทั้งหมด (สูงสุด 380,000)</option>
+            </select>
+          </div>
+          <div>
+            <label for="max-games-select" class="block font-bold text-base mb-1">
+              <i class="fa-solid fa-list-ol mr-1" aria-hidden="true"></i>จำนวนเกมสูงสุดต่อเว็บ
+            </label>
+            <select
+              id="max-games-select"
+              class="scanner-input"
+              (change)="onMaxGamesChange($any($event.target).value)"
+              [disabled]="scanning()">
+              <option value="10" [selected]="maxGames() === 10">ไม่เกิน 10 เกม (แนะนำ)</option>
+              <option value="20" [selected]="maxGames() === 20">ไม่เกิน 20 เกม</option>
+              <option value="0" [selected]="maxGames() === 0">ทั้งหมด</option>
+            </select>
+          </div>
+        </div>
+
+        <label class="flex items-center gap-2 text-base cursor-pointer select-none">
+          <input
+            type="checkbox"
+            [checked]="forceRescan()"
+            (change)="forceRescan.set($any($event.target).checked)"
+            [disabled]="scanning()" />
+          <span>บังคับสแกนใหม่ (ไม่สน hash หน้าเว็บเดิม)</span>
+        </label>
+
+        <div class="flex flex-wrap items-center gap-3 pt-1">
+          @if (!scanning()) {
+          <button
+            type="button"
+            class="scanner-btn scanner-btn--primary"
+            (click)="startScan()"
+            [disabled]="modToolTranslators().length === 0">
+            <i class="fa-solid fa-magnifying-glass mr-1" aria-hidden="true"></i>เริ่มสแกน
+          </button>
+          } @else {
+          <button
+            type="button"
+            class="scanner-btn scanner-btn--danger"
+            (click)="cancelScan()">
+            <i class="fa-solid fa-xmark mr-1" aria-hidden="true"></i>ยกเลิกการสแกน
+          </button>
+          }
+
+          @if (lastScannedAt()) {
+          <span class="text-base text-[var(--color-text-muted)]">
+            สแกนล่าสุด: {{ formatDateTime(lastScannedAt()!) }}
+          </span>
+          }
+        </div>
+
+        @if (scanning() || scanProgress().total > 0) {
+        <div class="grid gap-2 pt-2">
+          <div class="flex flex-wrap justify-between gap-2 text-base">
+            <span>{{ scanStatusText() }}</span>
+            <span>{{ scanProgress().done }} / {{ scanProgress().total }}</span>
+          </div>
+          <div class="progress-track w-full h-3 overflow-hidden" role="progressbar" [attr.aria-valuenow]="scanProgressPercent()" aria-valuemin="0" aria-valuemax="100">
+            <div class="progress-fill h-full transition-all duration-200" [style.width.%]="scanProgressPercent()"></div>
+          </div>
+        </div>
+        }
+
+        @if (logEntries().length > 0) {
+        <div class="pt-2">
+          <button
+            type="button"
+            class="scanner-btn"
+            (click)="logsExpanded.set(!logsExpanded())"
+            [attr.aria-expanded]="logsExpanded()">
+            <i class="fa-solid mr-1" [class.fa-chevron-down]="logsExpanded()" [class.fa-chevron-right]="!logsExpanded()" aria-hidden="true"></i>
+            ประวัติการสแกนรายทีม ({{ logEntries().length }})
+          </button>
+
+          @if (logsExpanded()) {
+          <ul class="mt-3 grid gap-2 list-none p-0 m-0">
+            @for (log of logEntries(); track log.translatorId) {
+            <li class="diff-card flex flex-wrap items-center justify-between gap-2">
+              <div class="min-w-0 flex-1">
+                <div class="font-bold text-base">{{ log.translatorName }}</div>
+                <div class="text-base text-[var(--color-text-muted)]">{{ log.message }}</div>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="status-badge">{{ logStatusLabel(log.status) }}</span>
+                @if (hasPrompt(log.translatorId)) {
+                <button
+                  type="button"
+                  class="scanner-btn"
+                  (click)="openPromptModal(log.translatorId, log.translatorName)">
+                  ดู Prompt
+                </button>
+                }
+                <button
+                  type="button"
+                  class="scanner-btn"
+                  (click)="rescanSingleTranslator(log.translatorId)"
+                  [disabled]="scanning()">
+                  สแกนซ้ำ
+                </button>
+              </div>
+            </li>
+            }
+          </ul>
+          }
+        </div>
+        }
+      </section>
+    </article>
+
+    <!-- Card 2: Scan Results -->
+    <article class="scanner-card">
+      <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--color-border)]">
+        <div class="flex flex-wrap gap-2" role="tablist" aria-label="กรองผลการสแกน">
+          <button
+            type="button"
+            class="tab-btn"
+            role="tab"
+            [attr.aria-selected]="activeTab() === 'all'"
+            [class.tab-btn--active]="activeTab() === 'all'"
+            (click)="activeTab.set('all')">
+            ทั้งหมด ({{ counts().all }})
+          </button>
+          <button
+            type="button"
+            class="tab-btn"
+            role="tab"
+            [attr.aria-selected]="activeTab() === 'new'"
+            [class.tab-btn--active]="activeTab() === 'new'"
+            (click)="activeTab.set('new')">
+            เกมใหม่ ({{ counts().new }})
+          </button>
+          <button
+            type="button"
+            class="tab-btn"
+            role="tab"
+            [attr.aria-selected]="activeTab() === 'update'"
+            [class.tab-btn--active]="activeTab() === 'update'"
+            (click)="activeTab.set('update')">
+            อัปเดตเวอร์ชัน ({{ counts().update }})
+          </button>
+          <button
+            type="button"
+            class="tab-btn"
+            role="tab"
+            [attr.aria-selected]="activeTab() === 'hidden'"
+            [class.tab-btn--active]="activeTab() === 'hidden'"
+            (click)="activeTab.set('hidden')">
+            ที่ซ่อนไว้ ({{ counts().hidden }})
+          </button>
+        </div>
+
+        @if (cards().length > 0) {
+        <button
+          type="button"
+          class="scanner-btn"
+          (click)="clearResults()"
+          [disabled]="scanning()">
+          ล้างผลสแกน
+        </button>
+        }
+      </div>
+
+      @if (filteredCards().length === 0) {
+      <p class="mt-5 text-base text-[var(--color-text-muted)]">
+        ยังไม่มีรายการในหมวดนี้ กด "เริ่มสแกน" ด้านบนเพื่อดึงข้อมูลจาก Mod Tool ของทีมแปล
+      </p>
+      } @else {
+      <div class="mt-5 grid gap-4">
+        @for (card of filteredCards(); track card.key) {
+        <section class="diff-card flex flex-col gap-3">
+          <div class="flex flex-wrap sm:flex-nowrap gap-4 items-start">
+            @if (getPreviewImageSrc(card)) {
+            <img
+              class="cover-thumb w-[5.5rem] h-[7.25rem] object-cover shrink-0"
+              [src]="getPreviewImageSrc(card)"
+              [alt]="card.gameTitle"
+              (error)="onPreviewImageError(card.key)" />
+            } @else {
+            <div class="cover-thumb w-[5.5rem] h-[7.25rem] shrink-0 flex items-center justify-center text-[var(--color-text-muted)]" aria-hidden="true">
+              <i class="fa-solid fa-gamepad text-2xl"></i>
+            </div>
+            }
+
+            <div class="min-w-0 flex-1 grid gap-1">
+              <div class="flex flex-wrap items-center gap-2">
+                @if (card.kind === 'new') {
+                <span class="status-badge status-badge--new">เกมใหม่</span>
+                } @else {
+                <span class="status-badge status-badge--update">อัปเดตเวอร์ชัน</span>
+                }
+
+                @if (isCompleted(card.key)) {
+                <span class="status-badge status-badge--done">{{ card.kind === 'new' ? 'เพิ่มแล้ว' : 'อัปเดตแล้ว' }}</span>
+                } @else if (isOpened(card.key)) {
+                <span class="status-badge">เปิดเพิ่มแล้ว</span>
+                }
+
+                @if (card.system) {
+                <span class="status-badge">{{ card.system }}</span>
+                }
+                <span class="text-base text-[var(--color-text-muted)]">{{ card.translatorShortName }} - {{ card.translatorName }}</span>
+              </div>
+
+              <h2 class="text-xl font-bold m-0 break-words">{{ card.gameTitle }}</h2>
+
+              @if (card.kind === 'update') {
+              <p class="text-base m-0 text-[var(--color-text-muted)]">
+                เวอร์ชันเดิม: <strong>{{ card.existingVersionLine || '-' }}</strong>
+              </p>
+              } @else if (card.patchVersion) {
+              <pre class="text-base m-0 whitespace-pre-line font-sans text-[var(--color-text-muted)]">{{ card.patchVersion }}</pre>
+              }
+            </div>
+          </div>
+
+          @if (card.kind === 'update') {
+          <div>
+            <label [attr.for]="'ver-' + card.key" class="block font-bold text-base mb-1">
+              Patch Version ใหม่ (บรรทัดแรกจะแสดงบนการ์ด)
+            </label>
+            <textarea
+              [id]="'ver-' + card.key"
+              class="scanner-input"
+              rows="3"
+              [value]="card.editablePatchVersion ?? card.patchVersion"
+              (input)="onEditableVersionInput(card.key, $any($event.target).value)"
+              [disabled]="updatingKey() === card.key"></textarea>
+          </div>
+          }
+
+          <div class="flex flex-wrap gap-2">
+            @if (card.kind === 'new') {
+            <button
+              type="button"
+              class="scanner-btn scanner-btn--primary"
+              (click)="openAddTab(card)">
+              <i class="fa-solid fa-plus mr-1" aria-hidden="true"></i>Add
+            </button>
+            } @else {
+            <button
+              type="button"
+              class="scanner-btn scanner-btn--primary"
+              (click)="quickUpdate(card)"
+              [disabled]="updatingKey() === card.key"
+              [attr.aria-busy]="updatingKey() === card.key">
+              <i class="fa-solid mr-1" [class.fa-check]="updatingKey() !== card.key" [class.fa-circle-notch]="updatingKey() === card.key" [class.fa-spin]="updatingKey() === card.key" aria-hidden="true"></i>
+              {{ updatingKey() === card.key ? 'กำลังอัปเดต…' : 'อัปเดตเลย' }}
+            </button>
+            <button
+              type="button"
+              class="scanner-btn"
+              (click)="openUpdateTab(card)"
+              [disabled]="updatingKey() === card.key">
+              <i class="fa-solid fa-up-right-from-square mr-1" aria-hidden="true"></i>เปิด /add
+            </button>
+            }
+
+            @if (isHidden(card.key)) {
+            <button type="button" class="scanner-btn" (click)="unhideCard(card.key)">
+              เลิกซ่อน
+            </button>
+            } @else {
+            <button type="button" class="scanner-btn" (click)="hideCard(card.key)">
+              ซ่อน
+            </button>
+            }
+          </div>
+        </section>
+        }
+      </div>
+      }
+    </article>
+  </div>
+
+  @if (viewingPrompt(); as modal) {
+  <div
+    class="prompt-modal-backdrop fixed inset-0 w-screen h-[100dvh] z-[9999] flex"
+    role="presentation"
+    (click)="closePromptModal()">
+    <section
+      class="scanner-card w-full h-full border-0 shadow-none flex flex-col gap-3"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="prompt-modal-title"
+      (click)="$event.stopPropagation()">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--color-border)] shrink-0">
+        <div class="min-w-0">
+          <h2 id="prompt-modal-title" class="text-xl font-bold m-0 break-words">Prompt: {{ modal.translatorName }}</h2>
+          <p class="text-base m-0 text-[var(--color-text-muted)]">
+            ความยาว {{ modal.prompt.length.toLocaleString() }} ตัวอักษร (เก็บชั่วคราวในแท็บนี้เท่านั้น)
+          </p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" class="scanner-btn scanner-btn--primary" (click)="copyViewingPrompt()">
+            <i class="fa-regular fa-copy mr-1" aria-hidden="true"></i>คัดลอก Prompt
+          </button>
+          <button type="button" class="scanner-btn" (click)="closePromptModal()">
+            <i class="fa-solid fa-xmark mr-1" aria-hidden="true"></i>ปิด
+          </button>
+        </div>
+      </div>
+
+      <textarea
+        readonly
+        aria-label="Prompt ที่ส่งไปยัง Gemini"
+        class="scanner-input flex-1 min-h-0 w-full font-mono whitespace-pre-wrap break-words overflow-y-auto resize-none"
+        [value]="modal.prompt"></textarea>
+    </section>
+  </div>
+  }
+</main>

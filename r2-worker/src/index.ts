@@ -11,6 +11,7 @@ export interface Env {
   PUBLIC_URL_BASE: string;
   PURGE_KEY?: string;
   FIREBASE_DB_SECRET?: string;
+  GEMINI_API_KEY?: string;
 }
 
 export default {
@@ -19,7 +20,7 @@ export default {
     const corsHeaders = {
       'Access-Control-Allow-Origin': '*', // ปรับเป็นโดเมนของแอปจริงเมื่อ deploy production
       'Access-Control-Allow-Methods': 'GET, HEAD, POST, DELETE, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Purge-Key',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Purge-Key, X-Gemini-Api-Key',
       'Access-Control-Expose-Headers': 'X-Edge-Cached-At, X-Cache-Status',
     };
 
@@ -366,6 +367,508 @@ export default {
       }
     }
 
+    // Endpoint: ดึงรายชื่อโมเดล Gemini ที่รองรับ generateContent
+    if (request.method === 'POST' && url.pathname === '/api/admin/gemini-models') {
+      const apiKey = request.headers.get('X-Gemini-Api-Key')?.trim() || env.GEMINI_API_KEY?.trim();
+      if (!apiKey) {
+        return jsonResponse({ error: 'ยังไม่ได้ตั้งค่า Gemini API Key (กรุณาใส่ในหน้าเว็บหรือตั้งค่า GEMINI_API_KEY ใน Worker)' }, 400, corsHeaders);
+      }
+
+      try {
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}&pageSize=100`);
+        if (res.status === 429) {
+          return jsonResponse({ error: 'โควต้า Gemini API เต็ม (429)', code: 'QUOTA_EXCEEDED' }, 429, corsHeaders);
+        }
+        const data = await res.json() as {
+          models?: Array<{
+            name?: string;
+            displayName?: string;
+            supportedGenerationMethods?: string[];
+          }>;
+          error?: { message?: string; status?: string };
+        };
+        if (!res.ok) {
+          if (data.error?.status === 'RESOURCE_EXHAUSTED') {
+            return jsonResponse({ error: 'โควต้า Gemini API เต็ม (429)', code: 'QUOTA_EXCEEDED' }, 429, corsHeaders);
+          }
+          return jsonResponse({ error: data.error?.message || `Gemini API error (${res.status})` }, res.status, corsHeaders);
+        }
+
+        const excluded = /embedding|imagen|veo|tts|aqa|audio|robotics|computer-use/i;
+        const models = (data.models ?? [])
+          .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+          .map((m) => {
+            const id = String(m.name ?? '').replace(/^models\//, '');
+            return { id, displayName: String(m.displayName || id) };
+          })
+          .filter((m) => m.id && !excluded.test(m.id));
+
+        return jsonResponse({ models }, 200, corsHeaders);
+      } catch (err) {
+        console.error('Failed to list Gemini models:', err);
+        return jsonResponse({ error: 'ไม่สามารถดึงรายชื่อโมเดล Gemini ได้' }, 502, corsHeaders);
+      }
+    }
+
+    // Endpoint: Proxy รูปภาพปกจากเว็บ Mod Tool (หลีกเลี่ยงปัญหา CORS)
+    if (request.method === 'POST' && url.pathname === '/api/admin/proxy-image') {
+      try {
+        const body = await request.json() as { url?: string };
+        const parsed = parsePublicHttpUrl(body?.url ?? '');
+        if (!parsed) {
+          return jsonResponse({ error: 'URL รูปภาพไม่ถูกต้องหรือไม่รองรับ' }, 400, corsHeaders);
+        }
+
+        const imgRes = await fetch(parsed.toString(), {
+          redirect: 'follow',
+          headers: { 'User-Agent': 'Mozilla/5.0 (compatible; ThaiRomDB-Bot/1.0)' }
+        });
+        if (!imgRes.ok) {
+          return jsonResponse({ error: `ไม่สามารถดาวน์โหลดรูปภาพได้ (${imgRes.status})` }, 502, corsHeaders);
+        }
+
+        const contentType = imgRes.headers.get('content-type') || '';
+        if (!contentType.toLowerCase().startsWith('image/')) {
+          return jsonResponse({ error: 'ไฟล์ปลายทางไม่ใช่รูปภาพ' }, 400, corsHeaders);
+        }
+
+        const contentLength = Number(imgRes.headers.get('content-length') || '0');
+        if (contentLength > 10 * 1024 * 1024) {
+          return jsonResponse({ error: 'รูปภาพมีขนาดใหญ่เกิน 10MB' }, 400, corsHeaders);
+        }
+
+        return new Response(imgRes.body, {
+          status: 200,
+          headers: {
+            ...corsHeaders,
+            'Content-Type': contentType,
+            'Cache-Control': 'private, max-age=3600',
+          }
+        });
+      } catch (err) {
+        console.error('Proxy image failed:', err);
+        return jsonResponse({ error: 'ไม่สามารถโหลดรูปภาพผ่าน Proxy ได้' }, 502, corsHeaders);
+      }
+    }
+
+    // Endpoint: สแกนหน้าเว็บ Mod Tool ด้วย Gemini AI
+    if (request.method === 'POST' && url.pathname === '/api/admin/scan-mod-tool') {
+      const apiKey = request.headers.get('X-Gemini-Api-Key')?.trim() || env.GEMINI_API_KEY?.trim();
+      if (!apiKey) {
+        return jsonResponse({ error: 'ยังไม่ได้ตั้งค่า Gemini API Key (กรุณาใส่ในหน้าเว็บหรือตั้งค่า GEMINI_API_KEY ใน Worker)' }, 400, corsHeaders);
+      }
+
+      try {
+        const body = await request.json() as {
+          url?: string;
+          translatorName?: string;
+          systems?: string[];
+          previousHash?: string;
+          model?: string;
+          maxContentChars?: number;
+          maxGames?: number;
+        };
+
+        const model = (body?.model || 'gemini-3.8-flash').trim();
+        if (!/^[a-z0-9][a-z0-9._-]{1,64}$/i.test(model)) {
+          return jsonResponse({ error: 'ชื่อโมเดล Gemini ไม่ถูกต้อง' }, 400, corsHeaders);
+        }
+
+        const rawMaxChars = typeof body?.maxContentChars === 'number' ? body.maxContentChars : 25_000;
+        const maxContentChars = rawMaxChars === 0
+          ? 380_000
+          : Math.min(Math.max(Math.round(rawMaxChars), 5_000), 380_000);
+        const rawMaxGames = typeof body?.maxGames === 'number' ? body.maxGames : 10;
+        const maxGames = rawMaxGames === 0
+          ? 0
+          : Math.min(Math.max(Math.round(rawMaxGames), 1), 200);
+
+        const cleanedUrl = cleanModToolUrl(body?.url ?? '');
+        const parsed = parsePublicHttpUrl(cleanedUrl);
+        if (!parsed) {
+          return jsonResponse({ error: 'URL ของ Mod Tool ไม่ถูกต้อง' }, 400, corsHeaders);
+        }
+
+        const { finalUrl, combinedText } = await fetchModToolContent(parsed.toString(), maxContentChars);
+        const hash = await sha256Hex(combinedText);
+
+        if (body?.previousHash && hash === body.previousHash) {
+          return jsonResponse({
+            unchanged: true,
+            hash,
+            finalUrl,
+            model,
+            games: []
+          }, 200, corsHeaders);
+        }
+
+        const systemsList = Array.isArray(body?.systems)
+          ? body.systems.map((s) => String(s).trim()).filter(Boolean)
+          : [];
+        const translatorName = String(body?.translatorName ?? '').trim();
+
+        const prompt = buildModToolScanPrompt(translatorName, finalUrl, systemsList, combinedText, maxGames);
+        const geminiRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: {
+                temperature: 0.1,
+                responseMimeType: 'application/json',
+                responseSchema: {
+                  type: 'OBJECT',
+                  properties: {
+                    games: {
+                      type: 'ARRAY',
+                      items: {
+                        type: 'OBJECT',
+                        properties: {
+                          gameTitle: { type: 'STRING' },
+                          system: { type: 'STRING' },
+                          versionLine: { type: 'STRING' },
+                          changelogBullets: {
+                            type: 'ARRAY',
+                            items: { type: 'STRING' }
+                          },
+                          coverUrl: { type: 'STRING' }
+                        },
+                        required: ['gameTitle', 'system', 'versionLine', 'changelogBullets', 'coverUrl']
+                      }
+                    }
+                  },
+                  required: ['games']
+                }
+              }
+            })
+          }
+        );
+
+        const geminiJson = await geminiRes.json() as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+          error?: { message?: string; status?: string };
+        };
+
+        if (geminiRes.status === 429 || geminiJson?.error?.status === 'RESOURCE_EXHAUSTED') {
+          return jsonResponse({
+            error: 'โควต้า Gemini API เต็ม (429) กรุณาสลับโมเดลหรือเปลี่ยน API Key',
+            code: 'QUOTA_EXCEEDED'
+          }, 429, corsHeaders);
+        }
+
+        if (!geminiRes.ok) {
+          return jsonResponse({
+            error: geminiJson?.error?.message || `Gemini API error (${geminiRes.status})`
+          }, geminiRes.status, corsHeaders);
+        }
+
+        const rawText = geminiJson.candidates?.[0]?.content?.parts?.[0]?.text ?? '{"games":[]}';
+        let parsedGames: Array<{
+          gameTitle?: string;
+          system?: string;
+          versionLine?: string;
+          changelogBullets?: string[];
+          coverUrl?: string;
+        }> = [];
+        try {
+          const parsedPayload = JSON.parse(rawText) as { games?: typeof parsedGames };
+          if (Array.isArray(parsedPayload.games)) {
+            parsedGames = parsedPayload.games;
+          }
+        } catch {
+          parsedGames = [];
+        }
+
+        const allGames = parsedGames
+          .map((item) => {
+            const gameTitle = String(item.gameTitle ?? '').trim().replace(/\s+/g, ' ');
+            const system = String(item.system ?? '').trim();
+            const versionLine = sanitizeVersionLine(String(item.versionLine ?? ''));
+            const bullets = Array.isArray(item.changelogBullets)
+              ? item.changelogBullets.map((b) => sanitizeBullet(String(b ?? ''))).filter(Boolean)
+              : [];
+            const patchVersion = formatPatchVersion(versionLine, bullets);
+            const coverUrl = resolveCoverUrl(String(item.coverUrl ?? ''), finalUrl);
+            return {
+              gameTitle,
+              system,
+              patchVersion,
+              coverUrl
+            };
+          })
+          .filter((item) => Boolean(item.gameTitle));
+
+        const games = maxGames > 0 ? allGames.slice(0, maxGames) : allGames;
+
+        return jsonResponse({
+          unchanged: false,
+          hash,
+          finalUrl,
+          model,
+          games,
+          prompt
+        }, 200, corsHeaders);
+      } catch (err) {
+        console.error('Scan mod tool failed:', err);
+        return jsonResponse({
+          error: err instanceof Error ? err.message : 'ไม่สามารถสแกนเว็บ Mod Tool ได้'
+        }, 500, corsHeaders);
+      }
+    }
+
     return new Response('Not found', { status: 404, headers: corsHeaders });
   },
 };
+
+function jsonResponse(payload: unknown, status: number, corsHeaders: Record<string, string>): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+  });
+}
+
+function parsePublicHttpUrl(rawUrl: string): URL | null {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '::1' ||
+      host === '[::1]' ||
+      host === '0.0.0.0' ||
+      host.startsWith('127.') ||
+      host.startsWith('10.') ||
+      host.startsWith('192.168.') ||
+      host.startsWith('169.254.') ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function cleanModToolUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const keysToDelete: string[] = [];
+    parsed.searchParams.forEach((_, key) => {
+      if (key === 'fbclid' || key === 'mibextid' || key.startsWith('utm_')) {
+        keysToDelete.push(key);
+      }
+    });
+    for (const key of keysToDelete) {
+      parsed.searchParams.delete(key);
+    }
+    return parsed.toString();
+  } catch {
+    return rawUrl.trim();
+  }
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  const bytes = new TextEncoder().encode(text);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function cleanHtmlForHashAndPrompt(text: string): string {
+  return text
+    .replace(/<head\b[^>]*>[\s\S]*?<\/head>/gi, ' ')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<svg\b[^>]*>[\s\S]*?<\/svg>/gi, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/data:image\/[^"'\s)]+/gi, 'data:image/removed')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function extractRedirectTarget(html: string, baseUrl: string): string | null {
+  if (html.length >= 8000) return null;
+  const canonicalMatch = html.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["']/i);
+  const locationMatch = html.match(/location\.href\s*=\s*["']([^"']+)["']/i);
+  const rawTarget = canonicalMatch?.[1] || locationMatch?.[1];
+  if (!rawTarget) return null;
+  try {
+    const resolved = new URL(rawTarget, baseUrl);
+    const current = new URL(baseUrl);
+    if (resolved.toString() !== current.toString() && parsePublicHttpUrl(resolved.toString())) {
+      return resolved.toString();
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+async function fetchModToolContent(startUrl: string, maxTotalLen = 25_000): Promise<{ finalUrl: string; combinedText: string }> {
+  const headers = { 'User-Agent': 'Mozilla/5.0 (compatible; ThaiRomDB-Bot/1.0)' };
+  const mainRes = await fetch(startUrl, { redirect: 'follow', headers });
+  if (!mainRes.ok) {
+    throw new Error(`โหลดหน้าเว็บ Mod Tool ไม่สำเร็จ (${mainRes.status})`);
+  }
+
+  let finalUrl = mainRes.url || startUrl;
+  let mainHtml = await mainRes.text();
+
+  const hopTarget = extractRedirectTarget(mainHtml, finalUrl);
+  if (hopTarget) {
+    const hopRes = await fetch(hopTarget, { redirect: 'follow', headers });
+    if (hopRes.ok) {
+      finalUrl = hopRes.url || hopTarget;
+      mainHtml = await hopRes.text();
+    }
+  }
+
+  const baseOrigin = new URL(finalUrl).origin;
+  const cleanedMain = cleanHtmlForHashAndPrompt(mainHtml);
+  const parts: string[] = [`=== MAIN PAGE (${finalUrl}) ===\n${cleanedMain}`];
+  let totalLen = parts[0].length;
+  const maxExtraLen = Math.min(250_000, maxTotalLen);
+
+  const jsonMatches = Array.from(mainHtml.matchAll(/["']([^"'?#\s]+\.json(?:\?[^"'\s]*)?)["']/gi))
+    .map((m) => m[1])
+    .filter((ref) => !/(?:^|\/)(?:manifest\.json|site\.webmanifest|favicon[^/]*\.json)/i.test(ref));
+
+  const seenUrls = new Set<string>([finalUrl]);
+  const extraUrls: string[] = [];
+
+  for (const ref of jsonMatches) {
+    if (extraUrls.length >= 3) break;
+    try {
+      const resolved = new URL(ref, finalUrl);
+      if (resolved.origin === baseOrigin && !seenUrls.has(resolved.toString())) {
+        seenUrls.add(resolved.toString());
+        extraUrls.push(resolved.toString());
+      }
+    } catch {
+      // ignore invalid relative path
+    }
+  }
+
+  const visibleTextLen = mainHtml
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim().length;
+
+  const moduleJsMatches = Array.from(
+    mainHtml.matchAll(/<script[^>]+(?:type=["']module["'][^>]*src=|src=["']([^"']+\.js(?:\?[^"']*)?)["'][^>]*type=["']module["'])[^>]*>/gi)
+  ).map((m) => m[1]).filter(Boolean);
+
+  const anyJsMatches = Array.from(mainHtml.matchAll(/<script[^>]+src=["']([^"']+\.js(?:\?[^"']*)?)["']/gi))
+    .map((m) => m[1]);
+
+  if (visibleTextLen < 1500 || moduleJsMatches.length > 0) {
+    const jsCandidates = moduleJsMatches.length > 0 ? moduleJsMatches : anyJsMatches;
+    let jsCount = 0;
+    for (const ref of jsCandidates) {
+      if (jsCount >= 2) break;
+      try {
+        const resolved = new URL(ref, finalUrl);
+        if (resolved.origin === baseOrigin && !seenUrls.has(resolved.toString())) {
+          seenUrls.add(resolved.toString());
+          extraUrls.push(resolved.toString());
+          jsCount++;
+        }
+      } catch {
+        // ignore invalid path
+      }
+    }
+  }
+
+  for (const extraUrl of extraUrls) {
+    if (totalLen >= maxTotalLen) break;
+    try {
+      const extraRes = await fetch(extraUrl, { redirect: 'follow', headers });
+      if (!extraRes.ok) continue;
+      const rawExtra = await extraRes.text();
+      const cleanedExtra = cleanHtmlForHashAndPrompt(rawExtra).slice(0, maxExtraLen);
+      const remaining = maxTotalLen - totalLen;
+      if (remaining <= 0) break;
+      const chunk = `\n\n=== ASSET (${extraUrl}) ===\n${cleanedExtra.slice(0, remaining)}`;
+      parts.push(chunk);
+      totalLen += chunk.length;
+    } catch {
+      // ignore failed auxiliary asset
+    }
+  }
+
+  return {
+    finalUrl,
+    combinedText: parts.join('').slice(0, maxTotalLen)
+  };
+}
+
+function sanitizeVersionLine(raw: string): string {
+  const firstLine = raw.split(/\r?\n/)[0] ?? '';
+  return firstLine.replace(/·/g, '-').trim();
+}
+
+function sanitizeBullet(raw: string): string {
+  return raw
+    .replace(/^[-•*]+\s*/, '')
+    .replace(/·/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function formatPatchVersion(versionLine: string, bullets: string[]): string {
+  if (!versionLine) return '';
+  if (bullets.length === 0) return versionLine;
+  return `${versionLine}\n${bullets.map((b) => `- ${b}`).join('\n')}`;
+}
+
+function resolveCoverUrl(rawCover: string, baseUrl: string): string {
+  const trimmed = rawCover.trim();
+  if (!trimmed || trimmed.startsWith('data:')) return '';
+  try {
+    const resolved = new URL(trimmed, baseUrl);
+    if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') return '';
+    return resolved.toString();
+  } catch {
+    return '';
+  }
+}
+
+function buildModToolScanPrompt(
+  translatorName: string,
+  pageUrl: string,
+  systems: string[],
+  content: string,
+  maxGames = 10
+): string {
+  const systemsText = systems.length > 0 ? systems.join(', ') : 'PS1, PS2, PSP, GBA, NDS, 3DS, SNES, NES, Switch, PC';
+  const countRule = maxGames > 0
+    ? `1. Extract AT MOST ${maxGames} game patches (prioritize the newest / top items listed first on this page/assets).`
+    : '1. Extract every game patch listed on this page/assets.';
+  return [
+    'You are extracting Thai-translated game patch listings from a translator Mod Tool webpage.',
+    `Translator: ${translatorName || 'Unknown'}`,
+    `Source URL: ${pageUrl}`,
+    `Known system shortNames in database: ${systemsText}`,
+    '',
+    'Instructions:',
+    countRule,
+    '2. gameTitle: official game title without console name prefix/suffix or version tags.',
+    '3. system: map to the closest matching shortName from the known system list above when possible.',
+    '4. Keep ONLY the latest version per game.',
+    '5. versionLine: short version label ONLY on one line (e.g. "v1.0", "v1.2.1", "v2.0"). If no version is stated, return "".',
+    '6. changelogBullets: rewrite ONLY the latest version release notes found on the page into concise, consistent Thai bullet items (plain text WITHOUT leading "-" or "•", and NEVER use the middle dot character "·"). If no changelog details exist for that version, return []. Never invent or guess details.',
+    '7. coverUrl: cover image URL for the game if present in the page/assets, otherwise "".',
+    '',
+    'Webpage content:',
+    content
+  ].join('\n');
+}

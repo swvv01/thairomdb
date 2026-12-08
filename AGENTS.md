@@ -121,6 +121,14 @@ The app uses a No-Cache Pass-Through Service Worker (`web/src/ngsw-worker.js`) s
 Never attach `visibilitychange` or `window.focus` listeners to programmatically `.focus()` form inputs after opening an external tab/window (e.g. `window.open(..., '_blank')`). In installed PWAs and mobile Custom Tabs/WebViews, calling `.focus()` on tab-return lifecycle events can corrupt touch/click hit-testing and leave textboxes unclickable as if blocked by an invisible overlay. Only call `.focus()` synchronously within the user gesture handler if needed.
 - **Android PWA External Chrome Links**: When an external link in the installed Android PWA (`display: standalone`) needs to open in the full Chrome app so users can switch apps to copy data back (e.g., `/add` "ค้นหารูปภาพ"), detect Android standalone mode (`/android/i` + `display-mode: standalone|fullscreen|minimal-ui`) and open `intent://<host><path><search><hash>#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=<encodedHttpsUrl>;end` via `window.open(..., '_blank', 'noopener,noreferrer')` (avoid `window.location.href` so dirty-form `beforeunload` guards are not triggered). Keep quick-glance links (such as HLTB) as standard `https://` `window.open` Custom Tabs.
 
+## Hash Routing & External Tab Links
+
+The app uses `withHashLocation()` in `web/src/app/app.config.ts`. Never pass raw internal paths (such as `'/add?prefill=...'`) directly to `window.open()`; doing so drops the `#/` hash and lands on `/`. Always build internal URLs via `Location.prepareExternalUrl(...)` (from `@angular/common`) before calling `window.open()`.
+
+## Angular `<select>` Default Binding
+
+When rendering a native `<select>` without `FormsModule` (`[(ngModel)]`) or `ReactiveFormsModule`, never rely solely on `<select [value]="...">` with `<option [value]="...">` — Angular sets the parent `<select>` value before child `<option>` elements are initialized, causing the dropdown to render blank. Always bind `[selected]="currentValue() === ..."` on each `<option>` (using static `value="..."` attributes for fixed options).
+
 
 
 

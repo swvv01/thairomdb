@@ -285,6 +285,27 @@
 }
 ```
 
+#### 7) Mobile Full-Width Edge-to-Edge Card Override (`<= 640px`)
+เนื่องจากคลาส `.article-container` ใน `styles.css` มี `padding: 2rem;` สำหรับเดสก์ท็อป หากหน้าแอดมินหรือหน้าเครื่องมือต้องการให้การ์ดขยายเต็มความกว้างจอบนมือถือโดยไม่มีกรอบหรือช่องว่างส่วนเกิน ให้ override ใน `@media (max-width: 640px)` ดังนี้:
+
+```css
+@media (max-width: 640px) {
+  :host .example-page-shell {
+    padding: 0;
+  }
+
+  .example-card-wrap {
+    gap: 1rem;
+  }
+
+  .example-card {
+    padding: 0.75rem;
+    border: 0;
+    box-shadow: none;
+  }
+}
+```
+
 ### 3.6 Admin Form Field Layout Pattern (การจัดวางฟิลด์ในฟอร์มแอดมิน)
 
 สำหรับหน้าฟอร์มฝั่งแอดมิน (เช่น `/add` และหน้าจัดการข้อมูลแอดมิน):

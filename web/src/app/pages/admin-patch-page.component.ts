@@ -16,6 +16,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ConfirmDialogComponent } from '../components/confirm-dialog.component';
 import { AuthService } from '../services/auth.service';
 import { showEdgeSyncFeedback } from '../shared/edge-sync-feedback.util';
+import { ModToolScannerService } from '../services/mod-tool-scanner.service';
 
 const compareDropdownLabels = (a: { shortName: string; name: string }, b: { shortName: string; name: string }): number =>
   a.shortName.localeCompare(b.shortName, 'th', { sensitivity: 'base' }) || a.name.localeCompare(b.name, 'th', { sensitivity: 'base' });
@@ -56,6 +57,7 @@ export class AdminPatchPageComponent implements OnInit {
   private readonly tagRepository = inject(TagRepository);
   private readonly systemRepository = inject(SystemRepository);
   private readonly auth = inject(AuthService);
+  private readonly modToolScanner = inject(ModToolScannerService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly cdr = inject(ChangeDetectorRef);
 
@@ -103,6 +105,9 @@ export class AdminPatchPageComponent implements OnInit {
   private skipDeactivateConfirm = false;
   protected exitConfirmOpen = false;
   private hasExitGuardState = false;
+  private prefillCardKey: string | null = null;
+  private pendingPrefillToken: string | null = null;
+  private appliedPrefillToken: string | null = null;
 
   canDeactivate(): boolean {
     if (this.skipDeactivateConfirm) return true;
@@ -285,6 +290,13 @@ export class AdminPatchPageComponent implements OnInit {
       if (!id) this.skipDeactivateConfirm = false;
       void this.loadEditRecord(id);
     });
+    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
+      const token = params.get('prefill');
+      this.pendingPrefillToken = token;
+      if (token && !this.loadingData) {
+        void this.applyPendingPrefill();
+      }
+    });
   }
 
 
@@ -296,13 +308,26 @@ export class AdminPatchPageComponent implements OnInit {
       next: (translators) => {
         this.translatorOptions = [...translators].sort(compareDropdownLabels);
         const selected = this.translatorOptions.find((item) => item.id === this.form.controls.translatorId.value);
-        if (selected) this.translatorSearchText = this.translatorLabel(selected);
+        if (selected) {
+          this.translatorSearchText = this.translatorLabel(selected);
+          if (!this.editId && this.prefillCardKey && !this.form.controls.patchTool.value) {
+            this.form.controls.patchTool.setValue(this.resolveAutoPatchTool(selected), { emitEvent: false });
+          }
+        }
       }
     });
     this.systems.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((systems) => {
       this.systemOptions = [...systems].sort(compareDropdownLabels);
-      const selected = this.systemOptions.find((item) => item.shortName === this.form.controls.system.value);
-      if (selected) this.systemSearchText = this.systemLabel(selected);
+      const currentSystem = this.form.controls.system.value;
+      const selected = this.systemOptions.find(
+        (item) => item.shortName.toLowerCase() === currentSystem.toLowerCase()
+      );
+      if (selected) {
+        if (selected.shortName !== currentSystem) {
+          this.form.controls.system.setValue(selected.shortName, { emitEvent: false });
+        }
+        this.systemSearchText = this.systemLabel(selected);
+      }
     });
     this.form.controls.gameTitle.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((gameTitle) => {
       const normalizedTitle = this.normalizeGameTitle(gameTitle);
@@ -530,6 +555,19 @@ export class AdminPatchPageComponent implements OnInit {
         walkthroughUrl: ''
       });
       this.selectedTags = []; this.cover = undefined; this.existingCoverUrl = ''; this.coverInput?.clear();
+      if (this.prefillCardKey) {
+        this.modToolScanner.markPrefillCompleted(this.prefillCardKey);
+        if (this.pendingPrefillToken) {
+          this.modToolScanner.clearPrefill(this.pendingPrefillToken);
+        }
+        this.prefillCardKey = null;
+        this.pendingPrefillToken = null;
+        this.editId = null;
+        this.skipDeactivateConfirm = true;
+        window.close();
+        if (!window.closed) void this.router.navigateByUrl('/add', { replaceUrl: true });
+        return;
+      }
       if (this.editId) {
         this.editId = null;
         this.skipDeactivateConfirm = true;
@@ -736,7 +774,12 @@ export class AdminPatchPageComponent implements OnInit {
       referenceUrl: '',
       walkthroughUrl: ''
     });
-    if (!id) return;
+    if (!id) {
+      if (this.pendingPrefillToken) {
+        void this.applyPendingPrefill();
+      }
+      return;
+    }
     this.loadingData = true;
     let shouldScrollToPlayTime = false;
     try {
@@ -763,6 +806,72 @@ export class AdminPatchPageComponent implements OnInit {
         if (shouldScrollToPlayTime) {
           this.scrollToPlayTime();
         }
+        if (this.pendingPrefillToken) {
+          void this.applyPendingPrefill();
+        }
+      }
+    }
+  }
+
+  private async applyPendingPrefill(): Promise<void> {
+    const token = this.pendingPrefillToken;
+    if (!token || this.appliedPrefillToken === token) return;
+    const payload = this.modToolScanner.readPrefill(token);
+    if (!payload) return;
+    this.appliedPrefillToken = token;
+    this.prefillCardKey = payload.cardKey;
+
+    const matchedSystem = this.systemOptions.find(
+      (item) =>
+        item.shortName.toLowerCase() === payload.system.trim().toLowerCase() ||
+        item.name.toLowerCase() === payload.system.trim().toLowerCase()
+    );
+    const resolvedSystem = matchedSystem ? matchedSystem.shortName : payload.system.trim();
+    const selectedTranslator = this.translatorOptions.find((item) => item.id === payload.translatorId);
+
+    if (this.editId) {
+      this.form.patchValue(
+        {
+          patchVersion: payload.patchVersion,
+          haveUpdateFlag: payload.haveUpdateFlag !== false,
+          updateDate: this.todayInputDate()
+        },
+        { emitEvent: false }
+      );
+      this.form.markAsDirty();
+      this.cdr.markForCheck();
+      return;
+    }
+
+    this.form.patchValue(
+      {
+        gameTitle: this.normalizeGameTitle(payload.gameTitle),
+        system: resolvedSystem,
+        translatorId: payload.translatorId,
+        patchTool: this.resolveAutoPatchTool(selectedTranslator),
+        patchVersion: payload.patchVersion,
+        haveUpdateFlag: payload.haveUpdateFlag === true
+      },
+      { emitEvent: false }
+    );
+    if (selectedTranslator) {
+      this.translatorSearchText = this.translatorLabel(selectedTranslator);
+    }
+    if (matchedSystem) {
+      this.systemSearchText = this.systemLabel(matchedSystem);
+    } else if (resolvedSystem) {
+      this.systemSearchText = resolvedSystem;
+    }
+    this.form.markAsDirty();
+    this.cdr.markForCheck();
+
+    if (payload.coverUrl) {
+      try {
+        const blob = await this.modToolScanner.fetchProxiedImage(payload.coverUrl);
+        await this.coverInput?.loadFromBlob(blob);
+        this.cdr.markForCheck();
+      } catch {
+        this.status.show('ไม่สามารถโหลดรูปปกอัตโนมัติได้ กรุณาเลือกรูปปกเอง', 'error');
       }
     }
   }

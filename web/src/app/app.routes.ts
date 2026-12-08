@@ -59,6 +59,11 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/admin-post-summary-page.component').then(m => m.AdminPostSummaryPageComponent), 
     canActivate: [adminGuard] 
   },
+  { 
+    path: 'admin/mod-tool-scanner', 
+    loadComponent: () => import('./pages/admin-mod-tool-scanner-page.component').then(m => m.AdminModToolScannerPageComponent), 
+    canActivate: [adminGuard] 
+  },
   { path: 'admin/articles', component: AdminArticlesPageComponent, canActivate: [adminGuard] },
   { path: 'admin/sidebar-links', component: AdminSidebarLinksPageComponent, canActivate: [adminGuard] },
   { path: 'admin/marquees', component: AdminMarqueesPageComponent, canActivate: [adminGuard] },

@@ -140,6 +140,22 @@ export class PatchRepository {
     }
   }
 
+  async quickUpdateVersion(id: string, patchVersion: string, updateDate: string, haveUpdateFlag: boolean): Promise<void> {
+    try {
+      const updates: Record<string, unknown> = {
+        [`${this.patches}/${id}/patchVersion`]: patchVersion.trim(),
+        [`${this.patches}/${id}/updateDate`]: updateDate,
+        [`${this.patches}/${id}/haveUpdateFlag`]: haveUpdateFlag === true
+      };
+      await update(ref(this.database), updates);
+    } catch (error) {
+      if (this.isPermissionDenied(error)) {
+        throw new RepositoryError('ไม่มีสิทธิ์แก้ไขแพตช์: ตรวจสอบว่า UID นี้อยู่ใน admins และ deploy Firestore Rules แล้ว', 'update');
+      }
+      throw new RepositoryError('ไม่สามารถอัปเดตเวอร์ชันแพตช์ได้', 'update');
+    }
+  }
+
   async delete(id: string): Promise<void> {
     try {
       await remove(ref(this.database, `${this.patches}/${id}`));

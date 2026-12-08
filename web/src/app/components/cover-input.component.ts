@@ -82,6 +82,11 @@ export class CoverInputComponent {
     if (file) await this.process(file);
   }
 
+  async loadFromBlob(blob: Blob): Promise<void> {
+    if (this.loading()) return;
+    await this.process(blob);
+  }
+
   protected async readFromClipboard(): Promise<void> {
     if (this.loading()) return;
     this.error.set(null);
