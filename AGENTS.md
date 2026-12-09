@@ -121,6 +121,7 @@ The app uses a No-Cache Pass-Through Service Worker (`web/src/ngsw-worker.js`) s
 
 Never attach `visibilitychange` or `window.focus` listeners to programmatically `.focus()` form inputs after opening an external tab/window (e.g. `window.open(..., '_blank')`). In installed PWAs and mobile Custom Tabs/WebViews, calling `.focus()` on tab-return lifecycle events can corrupt touch/click hit-testing and leave textboxes unclickable as if blocked by an invisible overlay. Only call `.focus()` synchronously within the user gesture handler if needed.
 - **Android Chrome External Links**: Chrome WebAPKs block `intent://` links self-targeting `com.android.chrome` (`NO_OVERRIDE`, keeping them in an in-app Custom Tab). To open links in the standalone Chrome app (e.g., `/add` "ค้นหารูปภาพ"), use the native Android wrapper (`android/`) JS bridge `window.ThaiRomDbAndroid` via `web/src/app/shared/android-bridge.util.ts` (which also handles native Clipboard image/text reading and Credential Manager Google Sign-In). Keep quick-glance links (such as HLTB) opening as standard `window.open` Custom Tabs.
+- For Android wrapper (`android/`, `com.thairomdb.app`) Credential Manager Google Sign-In setup, `local.properties` configuration, and Gradle/ADB build steps, refer to `rules/android-wrapper.md`.
 
 ## Hash Routing & External Tab Links
 

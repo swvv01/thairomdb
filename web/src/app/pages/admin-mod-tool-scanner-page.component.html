@@ -113,19 +113,27 @@
                   class="autocomplete-option w-full text-left px-3 py-2 text-base"
                   [attr.aria-selected]="selectedTranslatorId() === 'all'"
                   (click)="selectAllTranslators()">
-                  ทุกทีมที่มี Mod Tool ({{ modToolTranslators().length }} ทีม)
+                  ทุกทีมที่รองรับ ({{ enabledModToolTranslators().length }} ทีม)
                 </button>
               </li>
               @for (t of filteredModToolTranslators(); track t.id) {
-              <li>
+              <li class="flex items-center justify-between gap-2 px-3 py-1">
                 <button
                   type="button"
                   role="option"
-                  class="autocomplete-option w-full text-left px-3 py-2 text-base"
+                  class="autocomplete-option flex-1 text-left py-1 text-base"
                   [attr.aria-selected]="selectedTranslatorId() === t.id"
                   (click)="selectTranslator(t)">
                   {{ t.shortName }} - {{ t.name }}
                 </button>
+                <label class="flex items-center gap-1 text-base cursor-pointer select-none shrink-0" (click)="$event.stopPropagation()">
+                  <input
+                    type="checkbox"
+                    [checked]="isTeamEnabled(t)"
+                    (change)="toggleTeamEnabled(t, $event)"
+                    [disabled]="scanning()" />
+                  <span>เปิด</span>
+                </label>
               </li>
               } @empty {
               <li class="px-3 py-2 text-base text-[var(--color-text-muted)]">ไม่พบทีมแปลที่ตรงกัน</li>

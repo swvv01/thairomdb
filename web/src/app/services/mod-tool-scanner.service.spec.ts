@@ -48,6 +48,8 @@ describe('ModToolScannerService', () => {
   it('normalizes game titles for matching', () => {
     expect(normalizeGameTitleKey('The Legend of Zelda: Minish Cap')).toBe('the legend of zelda minish cap');
     expect(normalizeGameTitleKey('  Mother   3  ')).toBe('mother 3');
+    expect(normalizeGameTitleKey('Pokémon: Wishes of Tomorrow')).toBe('pokemon wishes of tomorrow');
+    expect(normalizeGameTitleKey('เกมแปลไทย')).toBe('เกมแปลไทย');
   });
 
   it('diffs new games and version updates only when both versions are non-empty and different', () => {
@@ -150,5 +152,40 @@ describe('ModToolScannerService', () => {
     await expectAsync(promise).toBeRejectedWith(
       jasmine.objectContaining({ isQuotaExceeded: true, name: 'ModToolScannerError' })
     );
+  });
+
+  it('calls /api/admin/parse-fb-post and returns trimmed gameTitle and system', async () => {
+    const workerUrl = environment.r2?.workerUrl ?? '';
+    const promise = service.parseFacebookPost('ปล่อยแพตช์ Final Fantasy VII (PS1)', ['PS1', 'SFC']);
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const req = httpMock.expectOne(`${workerUrl}/api/admin/parse-fb-post`);
+    expect(req.request.method).toBe('POST');
+    expect(req.request.headers.get('Authorization')).toBe('Bearer fake-jwt-token');
+    expect(req.request.body).toEqual({
+      text: 'ปล่อยแพตช์ Final Fantasy VII (PS1)',
+      systems: ['PS1', 'SFC'],
+      model: 'gemini-3.8-flash'
+    });
+
+    req.flush({
+      gameTitle: '  Final Fantasy VII  ',
+      system: ' PS1 ',
+      model: 'gemini-3.8-flash'
+    });
+
+    const result = await promise;
+    expect(result).toEqual({
+      gameTitle: 'Final Fantasy VII',
+      system: 'PS1',
+      model: 'gemini-3.8-flash'
+    });
+  });
+
+  it('uses custom fallback model in getSelectedModel when nothing is saved', () => {
+    expect(service.getSelectedModel()).toBe('gemini-3.8-flash');
+    expect(service.getSelectedModel('gemini-3.5-flash-lite')).toBe('gemini-3.5-flash-lite');
+    service.saveSelectedModel('gemini-3.6-flash');
+    expect(service.getSelectedModel('gemini-3.5-flash-lite')).toBe('gemini-3.6-flash');
   });
 });

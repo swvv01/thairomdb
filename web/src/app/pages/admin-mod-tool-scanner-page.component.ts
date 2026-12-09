@@ -38,10 +38,18 @@ export class AdminModToolScannerPageComponent {
 
   protected readonly translators = signal<Translator[]>([]);
   protected readonly systems = signal<SystemMaster[]>([]);
+  protected readonly disabledTeamShortNames = signal<string[]>(this.scanner.getDisabledTeamShortNames());
   protected readonly modToolTranslators = computed(() =>
     [...this.translators()]
-      .filter((t) => Boolean(t.modTool?.trim()))
+      .filter((t) => {
+        const profile = this.scanner.findTranslatorProfile(t);
+        if (!profile) return false;
+        return Boolean((profile.scanUrl ?? t.modTool)?.trim());
+      })
       .sort((a, b) => a.shortName.localeCompare(b.shortName, 'th', { sensitivity: 'base' }))
+  );
+  protected readonly enabledModToolTranslators = computed(() =>
+    this.modToolTranslators().filter((t) => this.isTeamEnabled(t))
   );
 
   protected readonly apiKey = signal(this.scanner.getSavedApiKey());
@@ -90,11 +98,12 @@ export class AdminModToolScannerPageComponent {
   protected readonly selectedTranslatorLabel = computed(() => {
     const id = this.selectedTranslatorId();
     const list = this.modToolTranslators();
+    const enabledCount = this.enabledModToolTranslators().length;
     if (id === 'all') {
-      return `ทุกทีมที่มี Mod Tool (${list.length} ทีม)`;
+      return `ทุกทีมที่รองรับ (${enabledCount} ทีม)`;
     }
     const found = list.find((t) => t.id === id);
-    return found ? `${found.shortName} - ${found.name}` : `ทุกทีมที่มี Mod Tool (${list.length} ทีม)`;
+    return found ? `${found.shortName} - ${found.name}` : `ทุกทีมที่รองรับ (${enabledCount} ทีม)`;
   });
 
   protected readonly translatorInputValue = computed(() =>
@@ -104,7 +113,7 @@ export class AdminModToolScannerPageComponent {
   protected readonly filteredModToolTranslators = computed(() => {
     const list = this.modToolTranslators();
     const query = (this.translatorSearchText() ?? '').trim().toLocaleLowerCase('th');
-    if (!query || query.startsWith('ทุกทีมที่มี mod tool')) {
+    if (!query || query.startsWith('ทุกทีมที่รองรับ')) {
       return list;
     }
     return list.filter((t) => `${t.shortName} ${t.name}`.toLocaleLowerCase('th').includes(query));
@@ -258,11 +267,27 @@ export class AdminModToolScannerPageComponent {
     }
   }
 
+  protected isTeamEnabled(translator: Translator): boolean {
+    const profile = this.scanner.findTranslatorProfile(translator);
+    if (!profile || profile.enabled === false) return false;
+    return !this.disabledTeamShortNames().includes(translator.shortName.trim().toLowerCase());
+  }
+
+  protected toggleTeamEnabled(translator: Translator, event: Event): void {
+    event.stopPropagation();
+    const key = translator.shortName.trim().toLowerCase();
+    const next = this.disabledTeamShortNames().includes(key)
+      ? this.disabledTeamShortNames().filter((item) => item !== key)
+      : [...this.disabledTeamShortNames(), key];
+    this.disabledTeamShortNames.set(next);
+    this.scanner.saveDisabledTeamShortNames(next);
+  }
+
   protected async startScan(): Promise<void> {
     if (this.scanning()) return;
     const targetId = this.selectedTranslatorId();
     const targets = targetId === 'all'
-      ? this.modToolTranslators()
+      ? this.enabledModToolTranslators()
       : this.modToolTranslators().filter((t) => t.id === targetId);
     await this.runScanForTargets(targets);
   }
@@ -301,17 +326,22 @@ export class AdminModToolScannerPageComponent {
         const translator = targets[i];
         this.scanStatusText.set(`กำลังสแกน ${translator.shortName} - ${translator.name}...`);
 
+        const profile = this.scanner.findTranslatorProfile(translator);
+        const targetUrl = (profile?.scanUrl ?? translator.modTool ?? '').trim();
         const prevHash = this.forceRescan() ? undefined : this.translatorHashes()[translator.id];
         try {
           const res = await this.scanner.scanTranslatorModTool(
             {
-              url: translator.modTool ?? '',
+              url: targetUrl,
               translatorName: `${translator.shortName} - ${translator.name}`,
               systems: systemNames,
               previousHash: prevHash,
               model,
-              maxContentChars: this.maxContentChars(),
-              maxGames: this.maxGames()
+              maxContentChars: profile?.maxContentChars ?? this.maxContentChars(),
+              maxGames: profile?.maxGames ?? this.maxGames(),
+              sortBy: profile?.sortBy,
+              sortDirection: profile?.sortDirection,
+              includeFields: profile?.includeFields
             },
             customKey,
             controller.signal
@@ -366,6 +396,9 @@ export class AdminModToolScannerPageComponent {
           }
           const nowIso = new Date().toISOString();
           const isQuota = error instanceof ModToolScannerError && error.isQuotaExceeded;
+          if (error instanceof ModToolScannerError && error.prompt) {
+            this.promptsByTranslator.update((map) => ({ ...map, [translator.id]: error.prompt! }));
+          }
           const message = error instanceof Error ? error.message : 'สแกนไม่สำเร็จ';
           this.translatorLogs.update((logs) => ({
             ...logs,

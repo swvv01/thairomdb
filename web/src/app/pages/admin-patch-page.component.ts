@@ -17,7 +17,7 @@ import { ConfirmDialogComponent } from '../components/confirm-dialog.component';
 import { AuthService } from '../services/auth.service';
 import { showEdgeSyncFeedback } from '../shared/edge-sync-feedback.util';
 import { getAndroidBridge, readAndroidClipboardText } from '../shared/android-bridge.util';
-import { ModToolScannerService } from '../services/mod-tool-scanner.service';
+import { DEFAULT_GEMINI_MODELS, GeminiModelOption, ModToolScannerService } from '../services/mod-tool-scanner.service';
 
 const compareDropdownLabels = (a: { shortName: string; name: string }, b: { shortName: string; name: string }): number =>
   a.shortName.localeCompare(b.shortName, 'th', { sensitivity: 'base' }) || a.name.localeCompare(b.name, 'th', { sensitivity: 'base' });
@@ -97,6 +97,15 @@ export class AdminPatchPageComponent implements OnInit {
   protected newSystemName = '';
   protected newSystemShortName = '';
   protected systemDialogOpen = false;
+  protected fbPostDialogOpen = false;
+  protected fbPostText = '';
+  protected parsingFbPost = false;
+  protected pastingFbPost = false;
+  protected fbPostApiKey = '';
+  protected showFbPostApiKey = false;
+  protected fbPostModels: GeminiModelOption[] = [...DEFAULT_GEMINI_MODELS];
+  protected fbPostModel = 'gemini-3.5-flash-lite';
+  protected loadingFbPostModels = false;
   protected savingTranslator = false;
   protected savingSystem = false;
   protected loadingData = false;
@@ -587,11 +596,15 @@ export class AdminPatchPageComponent implements OnInit {
     }
   }
 
+  private async readClipboardText(): Promise<string> {
+    return (getAndroidBridge() ? (readAndroidClipboardText() ?? '') : await navigator.clipboard.readText()).trim();
+  }
+
   protected async pasteTo(field: 'gameTitle' | 'patchTool' | 'patchFileUrl' | 'patchedRomUrl' | 'referenceUrl' | 'walkthroughUrl' | 'patchVersion'): Promise<void> {
     if (this.pastingField) return;
     this.pastingField = field;
     try {
-      const text = (getAndroidBridge() ? (readAndroidClipboardText() ?? '') : await navigator.clipboard.readText()).trim();
+      const text = await this.readClipboardText();
       if (text) this.form.controls[field].setValue(text);
     } catch {
       // Clipboard access can be denied by the browser; leave the current value unchanged.
@@ -1040,5 +1053,131 @@ export class AdminPatchPageComponent implements OnInit {
 
   protected openSystemDialog(): void { this.systemDialogOpen = true; }
   protected closeSystemDialog(): void { this.systemDialogOpen = false; }
+
+  protected openFbPostDialog(): void {
+    this.fbPostApiKey = this.modToolScanner.getSavedApiKey?.() ?? '';
+    this.fbPostModels = this.modToolScanner.getSavedModels?.() ?? [...DEFAULT_GEMINI_MODELS];
+    this.fbPostModel = this.modToolScanner.getSelectedModel?.('gemini-3.5-flash-lite') ?? 'gemini-3.5-flash-lite';
+    this.fbPostDialogOpen = true;
+  }
+
+  protected closeFbPostDialog(): void {
+    if (this.parsingFbPost || this.loadingFbPostModels) return;
+    this.fbPostDialogOpen = false;
+  }
+
+  protected onFbPostApiKeyChange(value: string): void {
+    this.fbPostApiKey = value;
+    this.modToolScanner.saveApiKey?.(value);
+  }
+
+  protected clearFbPostApiKey(): void {
+    this.fbPostApiKey = '';
+    this.modToolScanner.saveApiKey?.('');
+    this.status.show('ล้าง Gemini API Key แล้ว (จะใช้คีย์หลักจาก Worker)', 'info');
+  }
+
+  protected toggleShowFbPostApiKey(): void {
+    this.showFbPostApiKey = !this.showFbPostApiKey;
+  }
+
+  protected onFbPostModelChange(modelId: string): void {
+    this.fbPostModel = modelId;
+    this.modToolScanner.saveSelectedModel?.(modelId);
+  }
+
+  protected async refreshFbPostModels(): Promise<void> {
+    if (this.loadingFbPostModels || this.parsingFbPost) return;
+    this.loadingFbPostModels = true;
+    this.status.show('กำลังดึงรายชื่อโมเดล Gemini...');
+    try {
+      const fetched = await this.modToolScanner.fetchGeminiModels(this.fbPostApiKey);
+      if (fetched.length === 0) {
+        this.status.show('ไม่พบโมเดลที่รองรับ generateContent', 'error');
+        return;
+      }
+      this.fbPostModels = fetched;
+      this.modToolScanner.saveModels?.(fetched);
+      if (!fetched.some((m) => m.id === this.fbPostModel)) {
+        this.onFbPostModelChange(fetched[0].id);
+      }
+      this.status.show(`ดึงรายชื่อโมเดลสำเร็จ (${fetched.length} โมเดล)`, 'success');
+    } catch (error) {
+      this.status.show(error instanceof Error ? error.message : 'ไม่สามารถดึงรายชื่อโมเดลได้', 'error');
+    } finally {
+      this.loadingFbPostModels = false;
+    }
+  }
+
+  protected async pasteFbPostFromClipboard(): Promise<void> {
+    if (this.pastingFbPost || this.parsingFbPost) return;
+    this.pastingFbPost = true;
+    try {
+      const text = await this.readClipboardText();
+      if (text) {
+        this.fbPostText = text;
+      }
+    } catch {
+      // Clipboard access can be denied by the browser; leave the current value unchanged.
+    } finally {
+      this.pastingFbPost = false;
+    }
+  }
+
+  protected async analyzeFbPost(): Promise<void> {
+    const trimmedText = this.fbPostText.trim();
+    if (!trimmedText || this.parsingFbPost) return;
+
+    this.parsingFbPost = true;
+    this.status.show('กำลังวิเคราะห์ข้อความจาก Facebook Post…');
+    try {
+      const systems = this.systemOptions.map((system) => system.shortName);
+      const result = await this.modToolScanner.parseFacebookPost(
+        trimmedText,
+        systems,
+        this.fbPostApiKey,
+        this.fbPostModel
+      );
+      const normalizedTitle = result.gameTitle ? this.normalizeGameTitle(result.gameTitle) : '';
+      const matchedSystem = result.system ? this.findSystemOption(result.system) : undefined;
+
+      if (!normalizedTitle && !matchedSystem) {
+        this.status.show('ไม่พบชื่อเกมหรือเครื่องเกมจากข้อความนี้', 'error');
+        return;
+      }
+
+      if (normalizedTitle) {
+        this.form.controls.gameTitle.setValue(normalizedTitle);
+      }
+      if (matchedSystem) {
+        this.selectSystem(matchedSystem);
+      }
+
+      this.fbPostDialogOpen = false;
+      if (normalizedTitle && matchedSystem) {
+        this.status.show('กรอกชื่อเกมและเครื่องเกมเรียบร้อยแล้ว', 'success');
+      } else if (normalizedTitle) {
+        this.status.show('กรอกชื่อเกมเรียบร้อยแล้ว (ไม่พบเครื่องเกมที่ตรงกัน)', 'success');
+      } else {
+        this.status.show('กรอกเครื่องเกมเรียบร้อยแล้ว (ไม่พบชื่อเกม)', 'success');
+      }
+    } catch (error) {
+      this.status.show(
+        error instanceof Error ? error.message : 'ไม่สามารถวิเคราะห์ข้อความจาก Facebook Post ได้',
+        'error'
+      );
+    } finally {
+      this.parsingFbPost = false;
+    }
+  }
+
+  private findSystemOption(rawSystem: string): SystemMaster | undefined {
+    const needle = rawSystem.trim().toLocaleLowerCase();
+    if (!needle) return undefined;
+    return (
+      this.systemOptions.find((system) => system.shortName.trim().toLocaleLowerCase() === needle) ??
+      this.systemOptions.find((system) => system.name.trim().toLocaleLowerCase() === needle)
+    );
+  }
 
 }

@@ -467,6 +467,9 @@ export default {
           model?: string;
           maxContentChars?: number;
           maxGames?: number;
+          sortBy?: string;
+          sortDirection?: 'asc' | 'desc';
+          includeFields?: string[];
         };
 
         const model = (body?.model || 'gemini-3.8-flash').trim();
@@ -482,6 +485,16 @@ export default {
         const maxGames = rawMaxGames === 0
           ? 0
           : Math.min(Math.max(Math.round(rawMaxGames), 1), 200);
+        const sortBy = typeof body?.sortBy === 'string' && /^[a-z0-9_.-]{1,64}$/i.test(body.sortBy.trim())
+          ? body.sortBy.trim()
+          : undefined;
+        const sortDirection: 'asc' | 'desc' = body?.sortDirection === 'asc' ? 'asc' : 'desc';
+        const includeFields = Array.isArray(body?.includeFields)
+          ? body.includeFields
+              .map((f) => String(f).trim())
+              .filter((f) => /^[a-z0-9_.-]{1,64}$/i.test(f))
+              .slice(0, 20)
+          : undefined;
 
         const cleanedUrl = cleanModToolUrl(body?.url ?? '');
         const parsed = parsePublicHttpUrl(cleanedUrl);
@@ -489,7 +502,14 @@ export default {
           return jsonResponse({ error: 'URL ของ Mod Tool ไม่ถูกต้อง' }, 400, corsHeaders);
         }
 
-        const { finalUrl, combinedText } = await fetchModToolContent(parsed.toString(), maxContentChars);
+        const { finalUrl, combinedText } = await fetchModToolContent(
+          parsed.toString(),
+          maxContentChars,
+          maxGames,
+          sortBy,
+          sortDirection,
+          includeFields
+        );
         const hash = await sha256Hex(combinedText);
 
         if (body?.previousHash && hash === body.previousHash) {
@@ -508,63 +528,38 @@ export default {
         const translatorName = String(body?.translatorName ?? '').trim();
 
         const prompt = buildModToolScanPrompt(translatorName, finalUrl, systemsList, combinedText, maxGames);
-        const geminiRes = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: prompt }] }],
-              generationConfig: {
-                temperature: 0.1,
-                responseMimeType: 'application/json',
-                responseSchema: {
-                  type: 'OBJECT',
-                  properties: {
-                    games: {
-                      type: 'ARRAY',
-                      items: {
-                        type: 'OBJECT',
-                        properties: {
-                          gameTitle: { type: 'STRING' },
-                          system: { type: 'STRING' },
-                          versionLine: { type: 'STRING' },
-                          changelogBullets: {
-                            type: 'ARRAY',
-                            items: { type: 'STRING' }
-                          },
-                          coverUrl: { type: 'STRING' }
-                        },
-                        required: ['gameTitle', 'system', 'versionLine', 'changelogBullets', 'coverUrl']
-                      }
-                    }
+        const geminiResult = await callGeminiGenerateJson(apiKey, model, prompt, {
+          type: 'OBJECT',
+          properties: {
+            games: {
+              type: 'ARRAY',
+              items: {
+                type: 'OBJECT',
+                properties: {
+                  gameTitle: { type: 'STRING' },
+                  system: { type: 'STRING' },
+                  versionLine: { type: 'STRING' },
+                  changelogBullets: {
+                    type: 'ARRAY',
+                    items: { type: 'STRING' }
                   },
-                  required: ['games']
-                }
+                  coverUrl: { type: 'STRING' }
+                },
+                required: ['gameTitle', 'system', 'versionLine', 'changelogBullets', 'coverUrl']
               }
-            })
-          }
-        );
+            }
+          },
+          required: ['games']
+        });
 
-        const geminiJson = await geminiRes.json() as {
-          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-          error?: { message?: string; status?: string };
-        };
-
-        if (geminiRes.status === 429 || geminiJson?.error?.status === 'RESOURCE_EXHAUSTED') {
+        if (!geminiResult.ok) {
           return jsonResponse({
-            error: 'โควต้า Gemini API เต็ม (429) กรุณาสลับโมเดลหรือเปลี่ยน API Key',
-            code: 'QUOTA_EXCEEDED'
-          }, 429, corsHeaders);
+            ...geminiResult.errorBody,
+            prompt
+          }, geminiResult.status, corsHeaders);
         }
 
-        if (!geminiRes.ok) {
-          return jsonResponse({
-            error: geminiJson?.error?.message || `Gemini API error (${geminiRes.status})`
-          }, geminiRes.status, corsHeaders);
-        }
-
-        const rawText = geminiJson.candidates?.[0]?.content?.parts?.[0]?.text ?? '{"games":[]}';
+        const rawText = geminiResult.rawText || '{"games":[]}';
         let parsedGames: Array<{
           gameTitle?: string;
           system?: string;
@@ -614,6 +609,68 @@ export default {
         console.error('Scan mod tool failed:', err);
         return jsonResponse({
           error: err instanceof Error ? err.message : 'ไม่สามารถสแกนเว็บ Mod Tool ได้'
+        }, 500, corsHeaders);
+      }
+    }
+
+    // Endpoint: วิเคราะห์ข้อความจาก Facebook Post เพื่อดึงชื่อเกมและเครื่องเกมด้วย Gemini AI
+    if (request.method === 'POST' && url.pathname === '/api/admin/parse-fb-post') {
+      const apiKey = request.headers.get('X-Gemini-Api-Key')?.trim() || env.GEMINI_API_KEY?.trim();
+      if (!apiKey) {
+        return jsonResponse({ error: 'ยังไม่ได้ตั้งค่า Gemini API Key (กรุณาใส่ในหน้าเว็บหรือตั้งค่า GEMINI_API_KEY ใน Worker)' }, 400, corsHeaders);
+      }
+
+      try {
+        const body = await request.json() as {
+          text?: string;
+          systems?: string[];
+          model?: string;
+        };
+
+        const postText = String(body?.text ?? '').trim().slice(0, 15_000);
+        if (!postText) {
+          return jsonResponse({ error: 'กรุณาวางข้อความจาก Facebook Post ก่อนวิเคราะห์' }, 400, corsHeaders);
+        }
+
+        const model = (body?.model || 'gemini-3.8-flash').trim();
+        if (!/^[a-z0-9][a-z0-9._-]{1,64}$/i.test(model)) {
+          return jsonResponse({ error: 'ชื่อโมเดล Gemini ไม่ถูกต้อง' }, 400, corsHeaders);
+        }
+
+        const systemsList = Array.isArray(body?.systems)
+          ? body.systems.map((s) => String(s).trim()).filter(Boolean)
+          : [];
+
+        const prompt = buildFbPostParsePrompt(postText, systemsList);
+        const geminiResult = await callGeminiGenerateJson(apiKey, model, prompt, {
+          type: 'OBJECT',
+          properties: {
+            gameTitle: { type: 'STRING' },
+            system: { type: 'STRING' }
+          },
+          required: ['gameTitle', 'system']
+        });
+
+        if (!geminiResult.ok) {
+          return jsonResponse(geminiResult.errorBody, geminiResult.status, corsHeaders);
+        }
+
+        let parsed: { gameTitle?: string; system?: string } = {};
+        try {
+          parsed = JSON.parse(geminiResult.rawText || '{}') as { gameTitle?: string; system?: string };
+        } catch {
+          parsed = {};
+        }
+
+        return jsonResponse({
+          gameTitle: String(parsed.gameTitle ?? '').trim().replace(/\s+/g, ' '),
+          system: String(parsed.system ?? '').trim(),
+          model
+        }, 200, corsHeaders);
+      } catch (err) {
+        console.error('Parse Facebook post failed:', err);
+        return jsonResponse({
+          error: err instanceof Error ? err.message : 'ไม่สามารถวิเคราะห์ข้อความได้'
         }, 500, corsHeaders);
       }
     }
@@ -711,7 +768,14 @@ function extractRedirectTarget(html: string, baseUrl: string): string | null {
   return null;
 }
 
-async function fetchModToolContent(startUrl: string, maxTotalLen = 25_000): Promise<{ finalUrl: string; combinedText: string }> {
+async function fetchModToolContent(
+  startUrl: string,
+  maxTotalLen = 25_000,
+  maxGames = 10,
+  sortBy?: string,
+  sortDirection: 'asc' | 'desc' = 'desc',
+  includeFields?: string[]
+): Promise<{ finalUrl: string; combinedText: string }> {
   const headers = { 'User-Agent': 'Mozilla/5.0 (compatible; ThaiRomDB-Bot/1.0)' };
   const mainRes = await fetch(startUrl, { redirect: 'follow', headers });
   if (!mainRes.ok) {
@@ -730,32 +794,84 @@ async function fetchModToolContent(startUrl: string, maxTotalLen = 25_000): Prom
     }
   }
 
-  const baseOrigin = new URL(finalUrl).origin;
-  const cleanedMain = cleanHtmlForHashAndPrompt(mainHtml);
-  const parts: string[] = [`=== MAIN PAGE (${finalUrl}) ===\n${cleanedMain}`];
-  let totalLen = parts[0].length;
-  const maxExtraLen = Math.min(250_000, maxTotalLen);
+  // ถ้า URL หลักเป็นไฟล์ JSON รายการเกมโดยตรง ให้ย่อแล้วส่งกลับทันที
+  const directCompacted = compactCatalogJson(mainHtml, maxGames, sortBy, sortDirection, includeFields);
+  if (directCompacted) {
+    return {
+      finalUrl,
+      combinedText: `=== JSON CATALOG (${finalUrl}) ===\n${directCompacted}`.slice(0, maxTotalLen)
+    };
+  }
 
+  const baseOrigin = new URL(finalUrl).origin;
   const jsonMatches = Array.from(mainHtml.matchAll(/["']([^"'?#\s]+\.json(?:\?[^"'\s]*)?)["']/gi))
     .map((m) => m[1])
     .filter((ref) => !/(?:^|\/)(?:manifest\.json|site\.webmanifest|favicon[^/]*\.json)/i.test(ref));
 
   const seenUrls = new Set<string>([finalUrl]);
-  const extraUrls: string[] = [];
+  const jsonUrls: string[] = [];
 
   for (const ref of jsonMatches) {
-    if (extraUrls.length >= 3) break;
+    if (jsonUrls.length >= 3) break;
     try {
       const resolved = new URL(ref, finalUrl);
       if (resolved.origin === baseOrigin && !seenUrls.has(resolved.toString())) {
         seenUrls.add(resolved.toString());
-        extraUrls.push(resolved.toString());
+        jsonUrls.push(resolved.toString());
       }
     } catch {
       // ignore invalid relative path
     }
   }
 
+  // ให้ความสำคัญกับไฟล์ .json รายการเกมก่อน (แม้ HTML หลักจะยาวเกิน maxTotalLen)
+  const catalogJsonParts: string[] = [];
+  const otherJsonAssets: Array<{ url: string; text: string }> = [];
+  const maxJsonFetchBytes = 3_000_000;
+
+  for (const jsonUrl of jsonUrls) {
+    try {
+      const jsonRes = await fetch(jsonUrl, { redirect: 'follow', headers });
+      if (!jsonRes.ok) continue;
+      const declaredLen = Number(jsonRes.headers.get('content-length') || '0');
+      if (declaredLen > maxJsonFetchBytes) continue;
+      const rawJson = await jsonRes.text();
+      if (rawJson.length > maxJsonFetchBytes) continue;
+
+      const compacted = compactCatalogJson(rawJson, maxGames, sortBy, sortDirection, includeFields);
+      if (compacted) {
+        catalogJsonParts.push(`=== JSON CATALOG (${jsonUrl}) ===\n${compacted}`);
+      } else {
+        otherJsonAssets.push({ url: jsonUrl, text: rawJson });
+      }
+    } catch {
+      // ignore failed json asset
+    }
+  }
+
+  if (catalogJsonParts.length > 0) {
+    return {
+      finalUrl,
+      combinedText: catalogJsonParts.join('\n\n').slice(0, maxTotalLen)
+    };
+  }
+
+  const cleanedMain = cleanHtmlForHashAndPrompt(mainHtml);
+  const parts: string[] = [`=== MAIN PAGE (${finalUrl}) ===\n${cleanedMain}`];
+  let totalLen = parts[0].length;
+  const maxExtraLen = Math.min(250_000, maxTotalLen);
+
+  for (const asset of otherJsonAssets) {
+    if (totalLen >= maxTotalLen) break;
+    const cleanedExtra = cleanHtmlForHashAndPrompt(asset.text).slice(0, maxExtraLen);
+    const remaining = maxTotalLen - totalLen;
+    if (remaining <= 0) break;
+    const chunk = `\n\n=== ASSET (${asset.url}) ===\n${cleanedExtra.slice(0, remaining)}`;
+    parts.push(chunk);
+    totalLen += chunk.length;
+  }
+
+  const extraUrls: string[] = [];
   const visibleTextLen = mainHtml
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
     .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
@@ -811,6 +927,115 @@ async function fetchModToolContent(startUrl: string, maxTotalLen = 25_000): Prom
   };
 }
 
+const IGNORED_CATALOG_KEYS = new Set([
+  'file', 'patch', 'patchurl', 'download', 'downloadurl',
+  'accept', 'inputhint', 'outputname', 'outputextension',
+  'crc', 'sha1', 'md5', 'hash', 'size',
+  'franchise', 'genre', 'newuntil', 'updatebadge'
+]);
+
+function compareCatalogField(aVal: unknown, bVal: unknown, direction: 'asc' | 'desc'): number {
+  const aMissing = aVal === undefined || aVal === null || aVal === '';
+  const bMissing = bVal === undefined || bVal === null || bVal === '';
+  if (aMissing && bMissing) return 0;
+  if (aMissing) return 1;
+  if (bMissing) return -1;
+
+  const mult = direction === 'asc' ? 1 : -1;
+  if (typeof aVal === 'number' && typeof bVal === 'number') {
+    return (aVal - bVal) * mult;
+  }
+
+  const aStr = String(aVal).trim();
+  const bStr = String(bVal).trim();
+  const aTime = Date.parse(aStr);
+  const bTime = Date.parse(bStr);
+  if (!Number.isNaN(aTime) && !Number.isNaN(bTime)) {
+    return (aTime - bTime) * mult;
+  }
+
+  return aStr.localeCompare(bStr, 'th', { sensitivity: 'base' }) * mult;
+}
+
+function compactCatalogJson(
+  rawJson: string,
+  maxGames: number,
+  sortBy?: string,
+  sortDirection: 'asc' | 'desc' = 'desc',
+  includeFields?: string[]
+): string | null {
+  const trimmed = rawJson.trim();
+  if (!trimmed.startsWith('[') && !trimmed.startsWith('{')) return null;
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+
+  let catalogArray: unknown[] | null = null;
+  if (Array.isArray(parsed)) {
+    catalogArray = parsed;
+  } else if (parsed && typeof parsed === 'object') {
+    const obj = parsed as Record<string, unknown>;
+    for (const key of ['games', 'patches', 'items', 'data', 'list']) {
+      if (Array.isArray(obj[key])) {
+        catalogArray = obj[key] as unknown[];
+        break;
+      }
+    }
+  }
+
+  if (!catalogArray || catalogArray.length === 0) return null;
+
+  const isGameItem = (item: unknown): item is Record<string, unknown> => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+    const keys = Object.keys(item).map((k) => k.toLowerCase());
+    return keys.some((k) => k === 'game' || k === 'title' || k === 'gametitle' || k === 'name' || k === 'id');
+  };
+
+  if (!catalogArray.slice(0, 5).some(isGameItem)) return null;
+
+  const sorted = sortBy
+    ? [...catalogArray].sort((a, b) => {
+        const aObj = a && typeof a === 'object' ? (a as Record<string, unknown>) : undefined;
+        const bObj = b && typeof b === 'object' ? (b as Record<string, unknown>) : undefined;
+        return compareCatalogField(aObj?.[sortBy], bObj?.[sortBy], sortDirection);
+      })
+    : catalogArray;
+
+  const sliced = maxGames > 0 ? sorted.slice(0, maxGames) : sorted;
+  const includeSet = includeFields && includeFields.length > 0
+    ? new Set(includeFields.map((f) => f.toLowerCase()))
+    : null;
+  const compacted = sliced
+    .filter(isGameItem)
+    .map((item) => {
+      const cleanItem: Record<string, unknown> = {};
+      for (const [key, val] of Object.entries(item)) {
+        const lowerKey = key.toLowerCase();
+        if (includeSet) {
+          if (!includeSet.has(lowerKey)) continue;
+        } else if (IGNORED_CATALOG_KEYS.has(lowerKey)) {
+          continue;
+        }
+        if (typeof val === 'string') {
+          if (val.startsWith('data:image/')) continue;
+          const cleanStr = val.replace(/·/g, '-').replace(/\s+/g, ' ').trim();
+          if (!cleanStr) continue;
+          cleanItem[key] = cleanStr.length > 350 ? `${cleanStr.slice(0, 350)}...` : cleanStr;
+        } else if (typeof val === 'number' || typeof val === 'boolean') {
+          cleanItem[key] = val;
+        }
+      }
+      return cleanItem;
+    });
+
+  if (compacted.length === 0) return null;
+  return JSON.stringify(compacted);
+}
+
 function sanitizeVersionLine(raw: string): string {
   const firstLine = raw.split(/\r?\n/)[0] ?? '';
   return firstLine.replace(/·/g, '-').trim();
@@ -834,6 +1059,13 @@ function resolveCoverUrl(rawCover: string, baseUrl: string): string {
   const trimmed = rawCover.trim();
   if (!trimmed || trimmed.startsWith('data:')) return '';
   try {
+    const base = new URL(baseUrl);
+    if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://') && !trimmed.startsWith('/')) {
+      const firstSegment = trimmed.split('/')[0];
+      if (firstSegment && base.pathname.startsWith(`/${firstSegment}/`)) {
+        return new URL(`/${trimmed}`, base.origin).toString();
+      }
+    }
     const resolved = new URL(trimmed, baseUrl);
     if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') return '';
     return resolved.toString();
@@ -870,5 +1102,77 @@ function buildModToolScanPrompt(
     '',
     'Webpage content:',
     content
+  ].join('\n');
+}
+
+async function callGeminiGenerateJson(
+  apiKey: string,
+  model: string,
+  prompt: string,
+  responseSchema: Record<string, unknown>
+): Promise<
+  | { ok: true; rawText: string }
+  | { ok: false; status: number; errorBody: { error: string; code?: string } }
+> {
+  const geminiRes = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: {
+          temperature: 0.1,
+          responseMimeType: 'application/json',
+          responseSchema
+        }
+      })
+    }
+  );
+
+  const geminiJson = await geminiRes.json() as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    error?: { message?: string; status?: string };
+  };
+
+  if (geminiRes.status === 429 || geminiJson?.error?.status === 'RESOURCE_EXHAUSTED') {
+    return {
+      ok: false,
+      status: 429,
+      errorBody: {
+        error: 'โควต้า Gemini API เต็ม (429) กรุณาสลับโมเดลหรือเปลี่ยน API Key',
+        code: 'QUOTA_EXCEEDED'
+      }
+    };
+  }
+
+  if (!geminiRes.ok) {
+    return {
+      ok: false,
+      status: geminiRes.status,
+      errorBody: {
+        error: geminiJson?.error?.message || `Gemini API error (${geminiRes.status})`
+      }
+    };
+  }
+
+  return {
+    ok: true,
+    rawText: geminiJson.candidates?.[0]?.content?.parts?.[0]?.text ?? ''
+  };
+}
+
+function buildFbPostParsePrompt(postText: string, systems: string[]): string {
+  const systemsText = systems.length > 0 ? systems.join(', ') : 'PS1, PS2, PSP, GBA, NDS, 3DS, SFC, NES, NSW, PC';
+  return [
+    'You are extracting the game title and console/platform system from a Thai game translation team Facebook post.',
+    `Known system shortNames in database: ${systemsText}`,
+    '',
+    'Instructions:',
+    '1. gameTitle: extract the clean official game title (in English/romaji if present, without Thai translation tags like [ซับไทย], [พากย์ไทย], [แปลไทย], version numbers like v1.0, or console/platform names). If no game title can be determined, return "".',
+    '2. system: map the mentioned console/platform to the single best matching shortName from the known system list above (e.g., PS1/PSX -> PS1, Switch -> NSW, Super Famicom/SNES -> SFC, etc.). Only return a value from the known list if matched, or "" if the platform is not mentioned or cannot be determined.',
+    '',
+    'Facebook post text:',
+    postText
   ].join('\n');
 }

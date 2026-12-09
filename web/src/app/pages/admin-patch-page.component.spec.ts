@@ -84,6 +84,11 @@ describe('AdminPatchPageComponent - Bug Condition Exploration', () => {
             clearPrefill: jasmine.createSpy('clearPrefill'),
             readPrefill: jasmine.createSpy('readPrefill').and.returnValue(null),
             fetchProxiedImage: jasmine.createSpy('fetchProxiedImage').and.resolveTo(null),
+            parseFacebookPost: jasmine.createSpy('parseFacebookPost').and.resolveTo({
+              gameTitle: '',
+              system: '',
+              model: 'gemini-3.8-flash'
+            }),
           },
         },
         {
@@ -235,6 +240,11 @@ describe('AdminPatchPageComponent - Preservation Properties', () => {
             clearPrefill: jasmine.createSpy('clearPrefill'),
             readPrefill: jasmine.createSpy('readPrefill').and.returnValue(null),
             fetchProxiedImage: jasmine.createSpy('fetchProxiedImage').and.resolveTo(null),
+            parseFacebookPost: jasmine.createSpy('parseFacebookPost').and.resolveTo({
+              gameTitle: '',
+              system: '',
+              model: 'gemini-3.8-flash'
+            }),
           },
         },
         {
@@ -513,6 +523,11 @@ describe('AdminPatchPageComponent - Clipboard Paste', () => {
             clearPrefill: jasmine.createSpy('clearPrefill'),
             readPrefill: jasmine.createSpy('readPrefill').and.returnValue(null),
             fetchProxiedImage: jasmine.createSpy('fetchProxiedImage').and.resolveTo(null),
+            parseFacebookPost: jasmine.createSpy('parseFacebookPost').and.resolveTo({
+              gameTitle: '',
+              system: '',
+              model: 'gemini-3.8-flash'
+            }),
           },
         },
         { provide: ActivatedRoute, useValue: { paramMap: paramMapSubject.asObservable(), queryParamMap: of(convertToParamMap({})) } },
@@ -1105,32 +1120,32 @@ describe('AdminPatchPageComponent - Clipboard Paste', () => {
     await savePromise;
   });
 
-  it('applies floating-action--elevated when hasBottomBanner is true', () => {
+  it('applies floating-actions--elevated when hasBottomBanner is true', () => {
     fixture.detectChanges();
-    const floatingBtn: HTMLButtonElement = fixture.nativeElement.querySelector('.floating-action');
-    expect(floatingBtn.classList.contains('floating-action--elevated')).toBeFalse();
+    const floatingStack: HTMLElement = fixture.nativeElement.querySelector('.floating-actions');
+    expect(floatingStack.classList.contains('floating-actions--elevated')).toBeFalse();
 
     statusMessageStub.message.set({ text: 'กำลังบันทึกแพตช์…', tone: 'info' });
     fixture.detectChanges();
-    expect(floatingBtn.classList.contains('floating-action--elevated')).toBeTrue();
+    expect(floatingStack.classList.contains('floating-actions--elevated')).toBeTrue();
 
     statusMessageStub.message.set(null);
     fixture.detectChanges();
-    expect(floatingBtn.classList.contains('floating-action--elevated')).toBeFalse();
+    expect(floatingStack.classList.contains('floating-actions--elevated')).toBeFalse();
   });
 
-  it('applies floating-action--elevated when offline', () => {
+  it('applies floating-actions--elevated when offline', () => {
     fixture.detectChanges();
-    const floatingBtn: HTMLButtonElement = fixture.nativeElement.querySelector('.floating-action');
-    expect(floatingBtn.classList.contains('floating-action--elevated')).toBeFalse();
+    const floatingStack: HTMLElement = fixture.nativeElement.querySelector('.floating-actions');
+    expect(floatingStack.classList.contains('floating-actions--elevated')).toBeFalse();
 
     window.dispatchEvent(new Event('offline'));
     fixture.detectChanges();
-    expect(floatingBtn.classList.contains('floating-action--elevated')).toBeTrue();
+    expect(floatingStack.classList.contains('floating-actions--elevated')).toBeTrue();
 
     window.dispatchEvent(new Event('online'));
     fixture.detectChanges();
-    expect(floatingBtn.classList.contains('floating-action--elevated')).toBeFalse();
+    expect(floatingStack.classList.contains('floating-actions--elevated')).toBeFalse();
   });
 
   describe('Android Back Button & Exit Confirmation', () => {
@@ -1531,6 +1546,11 @@ describe('AdminPatchPageComponent - Quick Tags', () => {
             clearPrefill: jasmine.createSpy('clearPrefill'),
             readPrefill: jasmine.createSpy('readPrefill').and.returnValue(null),
             fetchProxiedImage: jasmine.createSpy('fetchProxiedImage').and.resolveTo(null),
+            parseFacebookPost: jasmine.createSpy('parseFacebookPost').and.resolveTo({
+              gameTitle: '',
+              system: '',
+              model: 'gemini-3.8-flash'
+            }),
           },
         },
         {
@@ -1876,6 +1896,99 @@ describe('AdminPatchPageComponent - Quick Tags', () => {
       expect(versionClearBtn).toBeTruthy();
       versionClearBtn.click();
       expect(comp.form.controls.patchVersion.value).toBe('');
+    });
+  });
+
+  describe('Facebook Post Quick-Fill Popup', () => {
+    it('renders floating FB post button above save button and opens popup on click', () => {
+      fixture.detectChanges();
+      const fbBtn: HTMLButtonElement | null = fixture.nativeElement.querySelector('button.floating-action--fb-post');
+      expect(fbBtn).toBeTruthy();
+      expect(fixture.nativeElement.querySelector('.fb-post-dialog')).toBeNull();
+
+      fbBtn?.click();
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('.fb-post-dialog')).toBeTruthy();
+    });
+
+    it('pastes clipboard text into fbPostText when clipboard button is clicked', async () => {
+      fixture.detectChanges();
+      comp.openFbPostDialog();
+      fixture.detectChanges();
+
+      const clipboardSpy = spyOn(navigator.clipboard, 'readText').and.resolveTo('ปล่อยแพตช์ Chrono Trigger (SFC)');
+      await comp.pasteFbPostFromClipboard();
+      fixture.detectChanges();
+
+      expect(clipboardSpy).toHaveBeenCalled();
+      expect(comp.fbPostText).toBe('ปล่อยแพตช์ Chrono Trigger (SFC)');
+    });
+
+    it('analyzes pasted Facebook post, fills gameTitle and system, closes popup, and shows success status', async () => {
+      fixture.detectChanges();
+      const scanner = TestBed.inject(ModToolScannerService) as unknown as {
+        parseFacebookPost: jasmine.Spy;
+      };
+      const statusService = TestBed.inject(StatusMessageService);
+      scanner.parseFacebookPost.and.resolveTo({
+        gameTitle: 'Pokémon Emerald',
+        system: 'GBA',
+        model: 'gemini-3.8-flash'
+      });
+
+      comp.systemOptions = [
+        { id: 'sys-1', shortName: 'GBA', name: 'Game Boy Advance' },
+        { id: 'sys-2', shortName: 'SFC', name: 'Super Famicom' }
+      ];
+      comp.openFbPostDialog();
+      comp.fbPostText = 'แจกแพตช์ภาษาไทยเกม Pokémon Emerald เครื่อง GBA ครับ';
+
+      await comp.analyzeFbPost();
+      fixture.detectChanges();
+
+      expect(scanner.parseFacebookPost).toHaveBeenCalledWith(
+        'แจกแพตช์ภาษาไทยเกม Pokémon Emerald เครื่อง GBA ครับ',
+        ['GBA', 'SFC'],
+        '',
+        'gemini-3.5-flash-lite'
+      );
+      expect(comp.form.controls.gameTitle.value).toBe('Pokemon Emerald');
+      expect(comp.form.controls.system.value).toBe('GBA');
+      expect(comp.systemSearchText).toBe('GBA — Game Boy Advance');
+      expect(comp.fbPostDialogOpen).toBeFalse();
+      expect(statusService.show).toHaveBeenCalledWith('กรอกชื่อเกมและเครื่องเกมเรียบร้อยแล้ว', 'success');
+    });
+
+    it('keeps popup open and shows error status when analysis fails', async () => {
+      fixture.detectChanges();
+      const scanner = TestBed.inject(ModToolScannerService) as unknown as {
+        parseFacebookPost: jasmine.Spy;
+      };
+      const statusService = TestBed.inject(StatusMessageService);
+      scanner.parseFacebookPost.and.rejectWith(new Error('โควต้า Gemini API เต็ม'));
+
+      comp.openFbPostDialog();
+      comp.fbPostText = 'โพสต์ทดสอบ';
+
+      await comp.analyzeFbPost();
+
+      expect(comp.fbPostDialogOpen).toBeTrue();
+      expect(comp.parsingFbPost).toBeFalse();
+      expect(statusService.show).toHaveBeenCalledWith('โควต้า Gemini API เต็ม', 'error');
+    });
+
+    it('defaults model to gemini-3.5-flash-lite and renders API key input and model select in popup', () => {
+      fixture.detectChanges();
+      comp.openFbPostDialog();
+      fixture.detectChanges();
+
+      const apiKeyInput: HTMLInputElement | null = fixture.nativeElement.querySelector('#fb-post-api-key-input');
+      const modelSelect: HTMLSelectElement | null = fixture.nativeElement.querySelector('#fb-post-model-select');
+      expect(apiKeyInput).toBeTruthy();
+      expect(modelSelect).toBeTruthy();
+      expect(comp.fbPostModel).toBe('gemini-3.5-flash-lite');
+      expect(modelSelect?.value).toBe('gemini-3.5-flash-lite');
     });
   });
 });

@@ -191,19 +191,48 @@ label.required::before {
   color: var(--color-brand);
 }
 
-.floating-action {
+.floating-actions {
   position: fixed;
   right: 1rem;
   bottom: 1rem;
-  transition: bottom .2s ease;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: flex-end;
+  gap: 0.65rem;
+  z-index: 46;
+  transition: bottom .2s ease, right .2s ease;
 }
 
-.floating-action--elevated {
+.floating-actions--elevated {
   bottom: 5rem;
 }
 
 .floating-action:disabled {
   display: none;
+}
+
+.floating-action--fb-post {
+  background-color: var(--color-surface);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+}
+
+.floating-action--fb-post:hover {
+  background-color: var(--color-surface-light);
+}
+
+.fb-post-dialog {
+  width: min(38rem, 100%);
+  max-height: 90dvh;
+  overflow-y: auto;
+}
+
+.fb-post-textarea {
+  width: 100%;
+  min-height: 9rem;
+  resize: vertical;
+  font-size: 1rem;
+  line-height: 1.5;
 }
 
 .form-actions {
@@ -215,19 +244,19 @@ label.required::before {
     padding-right: 3.5rem;
   }
 
-  .floating-action {
+  .floating-actions {
     right: 1rem;
   }
 }
 
-:host-context(body.has-right-sidebar) .floating-action {
+:host-context(body.has-right-sidebar) .floating-actions {
   right: 300px;
 }
 
 .quick-nav-rail {
   position: fixed;
   right: 1rem;
-  bottom: 5.5rem;
+  bottom: 9rem;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -237,7 +266,7 @@ label.required::before {
 }
 
 .quick-nav-rail--elevated {
-  bottom: 9.5rem;
+  bottom: 13rem;
 }
 
 .quick-nav-toggle {

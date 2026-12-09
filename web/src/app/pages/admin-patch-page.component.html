@@ -399,6 +399,81 @@
     confirmLabel="ออกจากหน้า" [danger]="true" (confirmed)="confirmExit()" (cancelled)="cancelExit()" />
   }
 
+  @if (fbPostDialogOpen) {
+  <div class="admin-dialog-backdrop system-dialog-backdrop" role="presentation" (click)="closeFbPostDialog()">
+    <section class="admin-dialog system-dialog fb-post-dialog" role="dialog" aria-modal="true"
+      aria-labelledby="fb-post-dialog-title" (click)="$event.stopPropagation()">
+      <h2 id="fb-post-dialog-title"><i class="fa-solid fa-wand-magic-sparkles mr-2" aria-hidden="true"></i>วางข้อความจาก Facebook Post</h2>
+
+      <div class="mt-3">
+        <label for="fb-post-api-key-input" class="block font-bold mb-1">
+          <i class="fa-solid fa-key mr-1" aria-hidden="true"></i>Gemini API Key (ไม่บังคับ - เว้นว่างเพื่อใช้ค่าจาก Worker)
+        </label>
+        <div class="flex flex-wrap gap-2">
+          <input id="fb-post-api-key-input" class="admin-input flex-1 min-w-[12rem]"
+            [type]="showFbPostApiKey ? 'text' : 'password'" [value]="fbPostApiKey"
+            (input)="onFbPostApiKeyChange($any($event.target).value)"
+            placeholder="ใส่ AIza... เพื่อใช้แทนคีย์หลักของ Worker" autocomplete="off"
+            [disabled]="parsingFbPost" />
+          <button type="button" class="border px-3 py-2 font-bold button" (click)="toggleShowFbPostApiKey()"
+            [attr.aria-label]="showFbPostApiKey ? 'ซ่อน API Key' : 'แสดง API Key'"
+            [title]="showFbPostApiKey ? 'ซ่อน API Key' : 'แสดง API Key'">
+            <i class="fa-solid" [class.fa-eye]="!showFbPostApiKey" [class.fa-eye-slash]="showFbPostApiKey"
+              aria-hidden="true"></i>
+          </button>
+          @if (fbPostApiKey) {
+          <button type="button" class="border px-3 py-2 font-bold button" (click)="clearFbPostApiKey()"
+            [disabled]="parsingFbPost">ล้างคีย์</button>
+          }
+        </div>
+      </div>
+
+      <div class="mt-3">
+        <label for="fb-post-model-select" class="block font-bold mb-1">
+          <i class="fa-solid fa-microchip mr-1" aria-hidden="true"></i>โมเดล Gemini
+        </label>
+        <div class="flex flex-wrap gap-2">
+          <select id="fb-post-model-select" class="admin-input flex-1 min-w-[12rem]"
+            (change)="onFbPostModelChange($any($event.target).value)"
+            [disabled]="parsingFbPost || loadingFbPostModels">
+            @for (m of fbPostModels; track m.id) {
+            <option [value]="m.id" [selected]="m.id === fbPostModel">{{ m.displayName }} ({{ m.id }})</option>
+            }
+          </select>
+          <button type="button" class="border px-3 py-2 font-bold button" (click)="refreshFbPostModels()"
+            [disabled]="parsingFbPost || loadingFbPostModels" [attr.aria-busy]="loadingFbPostModels">
+            <i class="fa-solid fa-rotate mr-1" [class.fa-spin]="loadingFbPostModels" aria-hidden="true"></i>
+            {{ loadingFbPostModels ? 'กำลังดึง…' : 'ดึงรายชื่อโมเดล' }}
+          </button>
+        </div>
+      </div>
+
+      <div class="mt-3 flex flex-wrap items-center gap-2">
+        <button class="border px-3 py-2 font-bold button" type="button" (click)="pasteFbPostFromClipboard()"
+          [disabled]="pastingFbPost || parsingFbPost">
+          <i class="fa-regular fa-clipboard mr-1" aria-hidden="true"></i>{{ pastingFbPost ? 'กำลังวาง…' : 'วางจาก Clipboard' }}
+        </button>
+      </div>
+      <label class="mt-3 block font-bold" for="fb-post-textarea">ข้อความจากโพสต์ทีมแปล</label>
+      <textarea id="fb-post-textarea" class="admin-input fb-post-textarea" rows="6"
+        placeholder="วางข้อความจากโพสต์ Facebook ของทีมแปลที่นี่..."
+        [value]="fbPostText" (input)="fbPostText = $any($event.target).value"
+        [disabled]="parsingFbPost"></textarea>
+      <div class="mt-5 flex flex-wrap gap-2">
+        <button class="px-4 py-2 font-bold disabled:opacity-50 button btn-primary" type="button"
+          (click)="analyzeFbPost()" [disabled]="parsingFbPost || !fbPostText.trim()" [attr.aria-busy]="parsingFbPost">
+          <i class="fa-solid mr-1" [class.fa-wand-magic-sparkles]="!parsingFbPost"
+            [class.fa-circle-notch]="parsingFbPost" [class.fa-spin]="parsingFbPost" aria-hidden="true"></i>{{ parsingFbPost ? 'กำลังวิเคราะห์…' : 'วิเคราะห์และกรอก' }}
+        </button>
+        <button class="border px-4 py-2 font-bold button" type="button" (click)="closeFbPostDialog()"
+          [disabled]="parsingFbPost || loadingFbPostModels">
+          <i class="fa-solid fa-xmark mr-1" aria-hidden="true"></i>ยกเลิก
+        </button>
+      </div>
+    </section>
+  </div>
+  }
+
   <aside class="quick-nav-rail" [class.quick-nav-rail--collapsed]="navRailCollapsed()"
     [class.quick-nav-rail--elevated]="hasBottomBanner()" aria-label="แถบนำทางด่วน">
     @if (!navRailCollapsed()) {
@@ -420,16 +495,23 @@
   </aside>
 
   @if (showFloatingSave()) {
-  @if (saving) {
-  <button class="floating-action button btn-danger" [class.floating-action--elevated]="hasBottomBanner()" type="button"
-    (click)="cancelSave()" aria-label="ยกเลิกการบันทึก" title="ยกเลิกการบันทึก">
-    <i class="fa-solid fa-xmark" aria-hidden="true"></i>
-  </button>
-  } @else {
-  <button class="floating-action button btn-primary" [class.floating-action--elevated]="hasBottomBanner()" type="button"
-    (click)="save()" [disabled]="loadingData" aria-label="บันทึกแพตช์" title="บันทึกแพตช์">
-    <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>
-  </button>
-  }
+  <div class="floating-actions" [class.floating-actions--elevated]="hasBottomBanner()">
+    @if (saving) {
+    <button class="floating-action button btn-danger" type="button"
+      (click)="cancelSave()" aria-label="ยกเลิกการบันทึก" title="ยกเลิกการบันทึก">
+      <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+    </button>
+    } @else {
+    <button class="floating-action button btn-primary" type="button"
+      (click)="save()" [disabled]="loadingData" aria-label="บันทึกแพตช์" title="บันทึกแพตช์">
+      <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>
+    </button>
+    }
+    <button class="floating-action floating-action--fb-post button" type="button"
+      (click)="openFbPostDialog()" [disabled]="loadingData || saving || parsingFbPost"
+      aria-label="วางข้อความจาก Facebook Post" title="วางข้อความจาก Facebook Post">
+      <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
+    </button>
+  </div>
   }
 </main>

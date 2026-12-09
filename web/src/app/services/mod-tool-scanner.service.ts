@@ -16,6 +16,35 @@ export const DEFAULT_GEMINI_MODELS: readonly GeminiModelOption[] = [
   { id: 'gemini-3.5-flash-lite', displayName: 'Gemini 3.5 Flash-Lite' }
 ];
 
+export interface ModToolTranslatorProfile {
+  /** ชื่อ shortName ของทีมแปลในระบบ (เทียบแบบไม่สนตัวพิมพ์เล็ก-ใหญ่) */
+  shortName: string;
+  /** เปิดใช้งานสแกนเป็นค่าเริ่มต้นหรือไม่ (default: true) */
+  enabled?: boolean;
+  /** URL เฉพาะสำหรับสแกน หากต้องการใช้แทน translator.modTool */
+  scanUrl?: string;
+  /** กำหนดขนาดเนื้อหาเว็บสูงสุดเฉพาะทีมนี้ (หากไม่ระบุ จะใช้ค่าจากหน้าเว็บ) */
+  maxContentChars?: number;
+  /** กำหนดจำนวนเกมสูงสุดเฉพาะทีมนี้ (หากไม่ระบุ จะใช้ค่าจากหน้าเว็บ) */
+  maxGames?: number;
+  /** ชื่อฟิลด์ใน JSON สำหรับเรียงลำดับก่อนตัด maxGames */
+  sortBy?: string;
+  /** ทิศทางการเรียงลำดับ (default: 'desc') */
+  sortDirection?: 'asc' | 'desc';
+  /** ระบุรายชื่อฟิลด์ใน JSON ที่ต้องการเก็บไว้เท่านั้น (หากระบุจะตัดฟิลด์อื่นออกทั้งหมด) */
+  includeFields?: string[];
+}
+
+export const SUPPORTED_MOD_TOOL_PROFILES: readonly ModToolTranslatorProfile[] = [
+  {
+    shortName: 'monster-plae',
+    scanUrl: 'https://monster-plae.pages.dev/patches/patches.json',
+    sortBy: 'newUntil',
+    sortDirection: 'desc',
+    includeFields: ['game', 'platform', 'newUntil']
+  }
+];
+
 export interface ScannedModGame {
   gameTitle: string;
   system: string;
@@ -79,10 +108,17 @@ export interface PatchPrefillPayload {
   haveUpdateFlag?: boolean;
 }
 
+export interface ParsedFbPostResult {
+  gameTitle: string;
+  system: string;
+  model: string;
+}
+
 export class ModToolScannerError extends Error {
   constructor(
     message: string,
-    readonly isQuotaExceeded = false
+    readonly isQuotaExceeded = false,
+    readonly prompt?: string
   ) {
     super(message);
     this.name = 'ModToolScannerError';
@@ -94,6 +130,7 @@ const MODEL_STORAGE_KEY = 'thairomdb_mod_scanner_model';
 const MODELS_LIST_STORAGE_KEY = 'thairomdb_mod_scanner_models';
 const MAX_CONTENT_CHARS_STORAGE_KEY = 'thairomdb_mod_scanner_max_chars';
 const MAX_GAMES_STORAGE_KEY = 'thairomdb_mod_scanner_max_games';
+const DISABLED_TEAMS_STORAGE_KEY = 'thairomdb_mod_scanner_disabled_teams';
 const SCAN_STATE_STORAGE_KEY = 'thairomdb_mod_scanner_state';
 const PREFILL_KEY_PREFIX = 'thairomdb_patch_prefill_';
 export const PREFILL_DONE_STORAGE_KEY = 'thairomdb_patch_prefill_done';
@@ -110,6 +147,9 @@ export function normalizeVersionLine(patchVersion: string): string {
 
 export function normalizeGameTitleKey(title: string): string {
   return String(title ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .normalize('NFC')
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .replace(/\s+/g, ' ')
@@ -210,8 +250,8 @@ export class ModToolScannerService {
     this.writeLocalStorage(API_KEY_STORAGE_KEY, trimmed);
   }
 
-  getSelectedModel(): string {
-    return this.readLocalStorage(MODEL_STORAGE_KEY) || DEFAULT_GEMINI_MODELS[0].id;
+  getSelectedModel(fallbackModelId = DEFAULT_GEMINI_MODELS[0].id): string {
+    return this.readLocalStorage(MODEL_STORAGE_KEY) || fallbackModelId;
   }
 
   saveSelectedModel(model: string): void {
@@ -256,6 +296,29 @@ export class ModToolScannerService {
 
   saveMaxGames(value: number): void {
     this.writeLocalStorage(MAX_GAMES_STORAGE_KEY, String(value));
+  }
+
+  findTranslatorProfile(translator: Translator): ModToolTranslatorProfile | undefined {
+    const key = translator.shortName.trim().toLowerCase();
+    return SUPPORTED_MOD_TOOL_PROFILES.find((p) => p.shortName.trim().toLowerCase() === key);
+  }
+
+  getDisabledTeamShortNames(): string[] {
+    const raw = this.readLocalStorage(DISABLED_TEAMS_STORAGE_KEY);
+    if (!raw) return [];
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.map((s) => String(s).trim().toLowerCase()).filter(Boolean) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  saveDisabledTeamShortNames(shortNames: string[]): void {
+    this.writeLocalStorage(
+      DISABLED_TEAMS_STORAGE_KEY,
+      JSON.stringify([...new Set(shortNames.map((s) => s.trim().toLowerCase()).filter(Boolean))])
+    );
   }
 
   loadScanState(): PersistedModScanState {
@@ -347,6 +410,9 @@ export class ModToolScannerService {
       model: string;
       maxContentChars?: number;
       maxGames?: number;
+      sortBy?: string;
+      sortDirection?: 'asc' | 'desc';
+      includeFields?: string[];
     },
     customApiKey?: string,
     signal?: AbortSignal
@@ -370,6 +436,31 @@ export class ModToolScannerService {
         throw new DOMException('Scan aborted', 'AbortError');
       }
       throw this.toScannerError(error, 'ไม่สามารถสแกนเว็บ Mod Tool ได้');
+    }
+  }
+
+  async parseFacebookPost(
+    text: string,
+    systems: string[],
+    customApiKey?: string,
+    model = DEFAULT_GEMINI_MODELS[0].id
+  ): Promise<ParsedFbPostResult> {
+    const headers = await this.buildAuthHeaders(customApiKey);
+    try {
+      const res = await firstValueFrom(
+        this.http.post<Partial<ParsedFbPostResult>>(
+          `${this.requireWorkerUrl()}/api/admin/parse-fb-post`,
+          { text, systems, model },
+          { headers }
+        )
+      );
+      return {
+        gameTitle: String(res?.gameTitle ?? '').trim(),
+        system: String(res?.system ?? '').trim(),
+        model: String(res?.model ?? model).trim()
+      };
+    } catch (error) {
+      throw this.toScannerError(error, 'ไม่สามารถวิเคราะห์ข้อความจาก Facebook Post ได้');
     }
   }
 
@@ -412,10 +503,10 @@ export class ModToolScannerService {
   private toScannerError(error: unknown, fallback: string): ModToolScannerError {
     if (error instanceof ModToolScannerError) return error;
     if (error instanceof HttpErrorResponse) {
-      const payload = error.error as { error?: string; code?: string } | null;
+      const payload = error.error as { error?: string; code?: string; prompt?: string } | null;
       const isQuota = error.status === 429 || payload?.code === 'QUOTA_EXCEEDED';
       const msg = payload?.error || (isQuota ? 'โควต้า Gemini API เต็ม (429) กรุณาสลับโมเดลหรือเปลี่ยน API Key' : fallback);
-      return new ModToolScannerError(msg, isQuota);
+      return new ModToolScannerError(msg, isQuota, payload?.prompt);
     }
     if (error instanceof Error) {
       return new ModToolScannerError(error.message || fallback);

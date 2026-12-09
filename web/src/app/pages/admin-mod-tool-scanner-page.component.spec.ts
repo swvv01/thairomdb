@@ -24,6 +24,11 @@ describe('AdminModToolScannerPageComponent', () => {
     saveMaxContentChars: jasmine.createSpy('saveMaxContentChars'),
     getMaxGames: jasmine.createSpy('getMaxGames').and.returnValue(10),
     saveMaxGames: jasmine.createSpy('saveMaxGames'),
+    findTranslatorProfile: jasmine.createSpy('findTranslatorProfile').and.callFake((t: { shortName: string }) =>
+      t.shortName.toLowerCase() === 'monster-plae' ? { shortName: 'monster-plae' } : undefined
+    ),
+    getDisabledTeamShortNames: jasmine.createSpy('getDisabledTeamShortNames').and.returnValue([]),
+    saveDisabledTeamShortNames: jasmine.createSpy('saveDisabledTeamShortNames'),
     loadScanState: jasmine.createSpy('loadScanState').and.returnValue({
       cards: [],
       translatorHashes: {},
@@ -54,7 +59,15 @@ describe('AdminModToolScannerPageComponent', () => {
       imports: [AdminModToolScannerPageComponent],
       providers: [
         { provide: ModToolScannerService, useValue: mockScanner },
-        { provide: TranslatorRepository, useValue: { watchAll: () => of([{ id: 't1', shortName: 'TeamA', name: 'Team A', modTool: 'https://example.com' }]) } },
+        {
+          provide: TranslatorRepository,
+          useValue: {
+            watchAll: () => of([
+              { id: 't1', shortName: 'monster-plae', name: 'Monster แปล', modTool: 'https://monster-plae.pages.dev/' },
+              { id: 't2', shortName: 'other-team', name: 'Other Team', modTool: 'https://other.example.com/' }
+            ])
+          }
+        },
         { provide: SystemRepository, useValue: { watchAll: () => of([{ id: 's1', shortName: 'SNES', name: 'Super Nintendo' }]) } },
         { provide: PatchRepository, useValue: mockPatchRepo },
         { provide: StatusMessageService, useValue: mockStatus }
@@ -68,6 +81,11 @@ describe('AdminModToolScannerPageComponent', () => {
 
   it('creates the scanner page', () => {
     expect(component).toBeTruthy();
+  });
+
+  it('filters translators to only supported profiles', () => {
+    const supported = (component as unknown as { modToolTranslators: () => Array<{ shortName: string }> }).modToolTranslators();
+    expect(supported.map((t) => t.shortName)).toEqual(['monster-plae']);
   });
 
   it('calls quickUpdateVersion without edge sync on quickUpdate', async () => {
