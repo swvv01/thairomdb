@@ -26,6 +26,7 @@ When proposing solutions, options, or alternatives to the user—including durin
 ├── docs/                        # Architecture, design system, and task documentation
 ├── rules/                       # AI workflows (e.g. `rules/ai-workflow.md`)
 ├── r2-worker/                   # Cloudflare Worker for R2 storage integration
+├── android/                     # Native Kotlin WebView wrapper app (`com.thairomdb.app`)
 └── web/                         # Main Angular standalone frontend application
     ├── scripts/                 # Maintenance, migration, and backfill scripts
     └── src/
@@ -119,7 +120,7 @@ The app uses a No-Cache Pass-Through Service Worker (`web/src/ngsw-worker.js`) s
 ## PWA Return-Focus Guardrail
 
 Never attach `visibilitychange` or `window.focus` listeners to programmatically `.focus()` form inputs after opening an external tab/window (e.g. `window.open(..., '_blank')`). In installed PWAs and mobile Custom Tabs/WebViews, calling `.focus()` on tab-return lifecycle events can corrupt touch/click hit-testing and leave textboxes unclickable as if blocked by an invisible overlay. Only call `.focus()` synchronously within the user gesture handler if needed.
-- **Android PWA External Chrome Links**: When an external link in the installed Android PWA (`display: standalone`) needs to open in the full Chrome app so users can switch apps to copy data back (e.g., `/add` "ค้นหารูปภาพ"), detect Android standalone mode (`/android/i` + `display-mode: standalone|fullscreen|minimal-ui`) and open `intent://<host><path><search><hash>#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=<encodedHttpsUrl>;end` via `window.open(..., '_blank', 'noopener,noreferrer')` (avoid `window.location.href` so dirty-form `beforeunload` guards are not triggered). Keep quick-glance links (such as HLTB) as standard `https://` `window.open` Custom Tabs.
+- **Android Chrome External Links**: Chrome WebAPKs block `intent://` links self-targeting `com.android.chrome` (`NO_OVERRIDE`, keeping them in an in-app Custom Tab). To open links in the standalone Chrome app (e.g., `/add` "ค้นหารูปภาพ"), use the native Android wrapper (`android/`) JS bridge `window.ThaiRomDbAndroid` via `web/src/app/shared/android-bridge.util.ts` (which also handles native Clipboard image/text reading and Credential Manager Google Sign-In). Keep quick-glance links (such as HLTB) opening as standard `window.open` Custom Tabs.
 
 ## Hash Routing & External Tab Links
 

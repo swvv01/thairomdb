@@ -1,4 +1,5 @@
 import { signal } from '@angular/core';
+import { ModToolScannerService } from '../services/mod-tool-scanner.service';
 import { ComponentFixture, fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -77,9 +78,19 @@ describe('AdminPatchPageComponent - Bug Condition Exploration', () => {
       imports: [AdminPatchPageComponent, ReactiveFormsModule],
       providers: [
         {
+          provide: ModToolScannerService,
+          useValue: {
+            markPrefillCompleted: jasmine.createSpy('markPrefillCompleted'),
+            clearPrefill: jasmine.createSpy('clearPrefill'),
+            readPrefill: jasmine.createSpy('readPrefill').and.returnValue(null),
+            fetchProxiedImage: jasmine.createSpy('fetchProxiedImage').and.resolveTo(null),
+          },
+        },
+        {
           provide: ActivatedRoute,
           useValue: {
             paramMap: paramMapSubject.asObservable(),
+            queryParamMap: of(convertToParamMap({})),
           },
         },
         {
@@ -218,8 +229,17 @@ describe('AdminPatchPageComponent - Preservation Properties', () => {
       imports: [AdminPatchPageComponent, ReactiveFormsModule],
       providers: [
         {
+          provide: ModToolScannerService,
+          useValue: {
+            markPrefillCompleted: jasmine.createSpy('markPrefillCompleted'),
+            clearPrefill: jasmine.createSpy('clearPrefill'),
+            readPrefill: jasmine.createSpy('readPrefill').and.returnValue(null),
+            fetchProxiedImage: jasmine.createSpy('fetchProxiedImage').and.resolveTo(null),
+          },
+        },
+        {
           provide: ActivatedRoute,
-          useValue: { paramMap: paramMapSubject.asObservable() },
+          useValue: { paramMap: paramMapSubject.asObservable(), queryParamMap: of(convertToParamMap({})) },
         },
         {
           provide: Router,
@@ -486,7 +506,16 @@ describe('AdminPatchPageComponent - Clipboard Paste', () => {
     await TestBed.configureTestingModule({
       imports: [AdminPatchPageComponent, ReactiveFormsModule],
       providers: [
-        { provide: ActivatedRoute, useValue: { paramMap: paramMapSubject.asObservable() } },
+        {
+          provide: ModToolScannerService,
+          useValue: {
+            markPrefillCompleted: jasmine.createSpy('markPrefillCompleted'),
+            clearPrefill: jasmine.createSpy('clearPrefill'),
+            readPrefill: jasmine.createSpy('readPrefill').and.returnValue(null),
+            fetchProxiedImage: jasmine.createSpy('fetchProxiedImage').and.resolveTo(null),
+          },
+        },
+        { provide: ActivatedRoute, useValue: { paramMap: paramMapSubject.asObservable(), queryParamMap: of(convertToParamMap({})) } },
         { provide: Router, useValue: { navigate: jasmine.createSpy('navigate'), navigateByUrl: jasmine.createSpy('navigateByUrl') } },
         { provide: TranslatorRepository, useValue: translatorRepositoryStub },
         { provide: TagRepository, useValue: tagRepositoryStub },
@@ -567,15 +596,22 @@ describe('AdminPatchPageComponent - Clipboard Paste', () => {
     expect(window.open).toHaveBeenCalledWith('https://howlongtobeat.com', '_blank', 'noopener,noreferrer');
   });
 
-  it('focuses playTimeInput immediately on openHowLongToBeat without registering return-focus listeners', () => {
+  it('focuses playTimeInput before opening HLTB without registering return-focus listeners', () => {
     fixture.detectChanges();
     const c = component as any;
-    spyOn(window, 'open');
+    const callOrder: string[] = [];
+    spyOn(window, 'open').and.callFake(() => {
+      callOrder.push('open');
+      return null;
+    });
     const playTimeEl = fixture.nativeElement.querySelector('input[formControlName="playTime"]') as HTMLInputElement;
-    const focusSpy = spyOn(playTimeEl, 'focus');
+    const focusSpy = spyOn(playTimeEl, 'focus').and.callFake(() => {
+      callOrder.push('focus');
+    });
 
     c.openHowLongToBeat();
     expect(focusSpy).toHaveBeenCalledTimes(1);
+    expect(callOrder).toEqual(['focus', 'open']);
 
     window.dispatchEvent(new Event('focus'));
     document.dispatchEvent(new Event('visibilitychange'));
@@ -1489,8 +1525,17 @@ describe('AdminPatchPageComponent - Quick Tags', () => {
       imports: [AdminPatchPageComponent, ReactiveFormsModule],
       providers: [
         {
+          provide: ModToolScannerService,
+          useValue: {
+            markPrefillCompleted: jasmine.createSpy('markPrefillCompleted'),
+            clearPrefill: jasmine.createSpy('clearPrefill'),
+            readPrefill: jasmine.createSpy('readPrefill').and.returnValue(null),
+            fetchProxiedImage: jasmine.createSpy('fetchProxiedImage').and.resolveTo(null),
+          },
+        },
+        {
           provide: ActivatedRoute,
-          useValue: { paramMap: of(convertToParamMap({})) },
+          useValue: { paramMap: of(convertToParamMap({})), queryParamMap: of(convertToParamMap({})) },
         },
         {
           provide: Router,

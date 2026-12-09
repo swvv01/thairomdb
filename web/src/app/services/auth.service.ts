@@ -1,5 +1,6 @@
 import { Injectable, inject, signal } from '@angular/core';
-import { Auth, GoogleAuthProvider, signInWithPopup, signOut as firebaseSignOut, user } from '@angular/fire/auth';
+import { Auth, GoogleAuthProvider, signInWithCredential, signInWithPopup, signOut as firebaseSignOut, user } from '@angular/fire/auth';
+import { getAndroidBridge, signInWithAndroidGoogle } from '../shared/android-bridge.util';
 import { Database, get, ref, query, orderByChild, equalTo, limitToFirst } from '@angular/fire/database';
 import { Subscription, from } from 'rxjs';
 import type { User } from 'firebase/auth';
@@ -113,6 +114,11 @@ export class AuthService {
   }
 
   async signInWithGoogle(): Promise<void> {
+    if (getAndroidBridge()) {
+      const idToken = await signInWithAndroidGoogle();
+      await signInWithCredential(this.auth, GoogleAuthProvider.credential(idToken));
+      return;
+    }
     await signInWithPopup(this.auth, new GoogleAuthProvider());
   }
 

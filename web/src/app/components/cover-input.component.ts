@@ -1,6 +1,7 @@
 import { ChangeDetectorRef, Component, DestroyRef, ElementRef, EventEmitter, HostListener, Input, Output, ViewChild, computed, inject, signal } from '@angular/core';
 import { ImageProcessorService } from '../services/image-processor.service';
 import { CropRect, CropResult, ImageCropperModalComponent } from './image-cropper-modal.component';
+import { getAndroidBridge, openInAndroidChrome, readAndroidClipboardImage } from '../shared/android-bridge.util';
 
 @Component({
   selector: 'app-cover-input',
@@ -93,6 +94,15 @@ export class CoverInputComponent {
     this.loading.set(true);
 
     try {
+      if (getAndroidBridge()) {
+        const blob = readAndroidClipboardImage();
+        if (blob) {
+          await this.process(blob);
+          return;
+        }
+        throw new Error('ไม่พบรูปภาพใน Clipboard');
+      }
+
       if (!navigator.clipboard?.read) {
         throw new Error('เบราว์เซอร์นี้ไม่รองรับการดึงรูปจาก Clipboard');
       }
@@ -115,26 +125,6 @@ export class CoverInputComponent {
     }
   }
 
-  protected isAndroidStandalonePwa(): boolean {
-    if (typeof navigator === 'undefined' || !/android/i.test(navigator.userAgent)) {
-      return false;
-    }
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-      return false;
-    }
-    return (
-      window.matchMedia('(display-mode: standalone)').matches ||
-      window.matchMedia('(display-mode: fullscreen)').matches ||
-      window.matchMedia('(display-mode: minimal-ui)').matches
-    );
-  }
-
-  protected buildAndroidChromeIntentUrl(httpsUrl: string): string {
-    const parsed = new URL(httpsUrl);
-    const hostAndPath = `${parsed.host}${parsed.pathname}${parsed.search}${parsed.hash}`;
-    return `intent://${hostAndPath}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(httpsUrl)};end`;
-  }
-
   protected searchCoverImage(): void {
     const title = this.gameTitle.trim();
     if (!title) {
@@ -144,10 +134,9 @@ export class CoverInputComponent {
     const system = this.system.trim();
     const query = encodeURIComponent(`${title}${system ? ` ${system}` : ''} box art launchbox`);
     const searchUrl = `https://www.google.com/search?tbm=isch&q=${query}`;
-    const targetUrl = this.isAndroidStandalonePwa()
-      ? this.buildAndroidChromeIntentUrl(searchUrl)
-      : searchUrl;
-    window.open(targetUrl, '_blank', 'noopener,noreferrer');
+    if (!openInAndroidChrome(searchUrl)) {
+      window.open(searchUrl, '_blank', 'noopener,noreferrer');
+    }
   }
 
   @HostListener('document:paste', ['$event'])

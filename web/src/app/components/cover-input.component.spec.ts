@@ -28,6 +28,10 @@ describe('CoverInputComponent', () => {
     fixture.detectChanges();
   });
 
+  afterEach(() => {
+    delete (window as any).ThaiRomDbAndroid;
+  });
+
   it('creates the component successfully', () => {
     expect(component).toBeTruthy();
   });
@@ -212,9 +216,8 @@ describe('CoverInputComponent', () => {
       expect(openSpy).not.toHaveBeenCalled();
     });
 
-    it('opens standard Google Images URL when not in Android standalone PWA', () => {
+    it('opens standard Google Images URL when ThaiRomDbAndroid bridge is absent', () => {
       const openSpy = spyOn(window, 'open');
-      spyOn(component as any, 'isAndroidStandalonePwa').and.returnValue(false);
       component.gameTitle = 'Chrono Trigger';
       component.system = 'SNES';
 
@@ -228,9 +231,15 @@ describe('CoverInputComponent', () => {
       );
     });
 
-    it('opens Android Chrome intent:// URL when in Android standalone PWA', () => {
+    it('delegates to ThaiRomDbAndroid.openInChrome when bridge is present', () => {
       const openSpy = spyOn(window, 'open');
-      spyOn(component as any, 'isAndroidStandalonePwa').and.returnValue(true);
+      const openInChrome = jasmine.createSpy('openInChrome');
+      (window as any).ThaiRomDbAndroid = {
+        openInChrome,
+        readClipboardImageBase64: () => '',
+        readClipboardText: () => '',
+        signInWithGoogle: () => {}
+      };
       component.gameTitle = 'Chrono Trigger';
       component.system = 'SNES';
 
@@ -238,13 +247,28 @@ describe('CoverInputComponent', () => {
 
       const expectedQuery = encodeURIComponent('Chrono Trigger SNES box art launchbox');
       const expectedHttpsUrl = `https://www.google.com/search?tbm=isch&q=${expectedQuery}`;
-      const expectedIntentUrl = `intent://www.google.com/search?tbm=isch&q=${expectedQuery}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(expectedHttpsUrl)};end`;
 
-      expect(openSpy).toHaveBeenCalledWith(
-        expectedIntentUrl,
-        '_blank',
-        'noopener,noreferrer'
-      );
+      expect(openInChrome).toHaveBeenCalledWith(expectedHttpsUrl);
+      expect(openSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('readFromClipboard (Android bridge)', () => {
+    it('processes image blob returned by ThaiRomDbAndroid.readClipboardImageBase64()', async () => {
+      const base64Png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+      (window as any).ThaiRomDbAndroid = {
+        openInChrome: () => {},
+        readClipboardImageBase64: () => `data:image/png;base64,${base64Png}`,
+        readClipboardText: () => '',
+        signInWithGoogle: () => {}
+      };
+
+      await component['readFromClipboard']();
+
+      expect(mockProcessor.process).toHaveBeenCalled();
+      const arg = mockProcessor.process.calls.mostRecent().args[0];
+      expect(arg instanceof Blob).toBeTrue();
+      expect(arg.type).toBe('image/png');
     });
   });
 });

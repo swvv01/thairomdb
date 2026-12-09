@@ -16,6 +16,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ConfirmDialogComponent } from '../components/confirm-dialog.component';
 import { AuthService } from '../services/auth.service';
 import { showEdgeSyncFeedback } from '../shared/edge-sync-feedback.util';
+import { getAndroidBridge, readAndroidClipboardText } from '../shared/android-bridge.util';
 import { ModToolScannerService } from '../services/mod-tool-scanner.service';
 
 const compareDropdownLabels = (a: { shortName: string; name: string }, b: { shortName: string; name: string }): number =>
@@ -590,7 +591,7 @@ export class AdminPatchPageComponent implements OnInit {
     if (this.pastingField) return;
     this.pastingField = field;
     try {
-      const text = (await navigator.clipboard.readText()).trim();
+      const text = (getAndroidBridge() ? (readAndroidClipboardText() ?? '') : await navigator.clipboard.readText()).trim();
       if (text) this.form.controls[field].setValue(text);
     } catch {
       // Clipboard access can be denied by the browser; leave the current value unchanged.
@@ -714,8 +715,8 @@ export class AdminPatchPageComponent implements OnInit {
     const title = rawTitle.replace(/[:-]/g, ' ').replace(/\s+/g, ' ').trim();
     const query = encodeURIComponent(encodeURIComponent(title));
     const url = title ? `https://howlongtobeat.com/?q=${query}` : 'https://howlongtobeat.com';
-    window.open(url, '_blank', 'noopener,noreferrer');
     this.focusElement(this.playTimeInput);
+    window.open(url, '_blank', 'noopener,noreferrer');
   }
 
   protected async deletePatch(): Promise<void> {

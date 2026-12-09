@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.ThaiRomDb" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:statusBarColor">#35006c</item>
+        <item name="android:navigationBarColor">#343568</item>
+    </style>
+</resources>

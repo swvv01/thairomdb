@@ -35,3 +35,11 @@ packages/
 
 /.firebase
 /r2-worker/node_modules/
+
+# Android wrapper build & local config
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/local.properties
+/android/*.apk
+/android/app/release/
