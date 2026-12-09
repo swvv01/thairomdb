@@ -65,7 +65,7 @@
 
 | ทีมแปล (`shortName`) | `scanUrl` | `sortBy` / `sortDirection` | ค่า Override อื่นๆ | หมายเหตุ |
 |---|---|---|---|---|
-| `monster-plae` | `https://monster-plae.pages.dev/patches/patches.json` | `newUntil` / `desc` | `includeFields: ['game', 'platform', 'newUntil']` | ยิงตรงเข้า `patches.json` เรียงตาม `newUntil` ล่าสุดแล้วตัดเหลือเฉพาะ 3 ฟิลด์สำหรับ 10 เกมแรก |
+| `monster-plae` | `https://monster-plae.pages.dev/api/catalog` | `updatedAt` / `desc` | `includeFields: ['game', 'platform', 'updatedAt']` | ยิงตรงเข้า `/api/catalog` แตก `rows[].entry`, ข้าม `hidden: true`, เรียงตาม `updatedAt` ล่าสุดแล้วตัดเหลือเฉพาะ 3 ฟิลด์สำหรับ 10 เกมแรก |
 
 ตัวอย่างโค้ดใน [mod-tool-scanner.service.ts](file:///d:/me/rom_collector/web/src/app/services/mod-tool-scanner.service.ts):
 
@@ -73,10 +73,10 @@
 export const SUPPORTED_MOD_TOOL_PROFILES: readonly ModToolTranslatorProfile[] = [
   {
     shortName: 'monster-plae',
-    scanUrl: 'https://monster-plae.pages.dev/patches/patches.json',
-    sortBy: 'newUntil',
+    scanUrl: 'https://monster-plae.pages.dev/api/catalog',
+    sortBy: 'updatedAt',
     sortDirection: 'desc',
-    includeFields: ['game', 'platform', 'newUntil']
+    includeFields: ['game', 'platform', 'updatedAt']
   }
 ];
 ```
@@ -85,15 +85,18 @@ export const SUPPORTED_MOD_TOOL_PROFILES: readonly ModToolTranslatorProfile[] = 
 
 ## 4. ขั้นตอนเพิ่มทีมแปลใหม่เข้าสู่ระบบสแกน
 
-1. ตรวจสอบลิงก์ Mod Tool ของทีมแปลในเมนู **จัดการทีมแปล** (`/admin/translators`) ว่ามีค่า `modTool` หรือหา URL ของไฟล์ `.json` / หน้าหลักที่เรียงเกมใหม่ไว้ด้านบน
-2. เพิ่มออบเจ็กต์ใหม่เข้าไปใน `SUPPORTED_MOD_TOOL_PROFILES` ใน [mod-tool-scanner.service.ts](file:///d:/me/rom_collector/web/src/app/services/mod-tool-scanner.service.ts)
+1. ตรวจสอบลิงก์ Mod Tool ของทีมแปลในเมนู **จัดการทีมแปล** (`/admin/translators`) ว่ามีค่า `modTool` หรือหา URL ของ API/JSON จริงที่เว็บนั้นเรียกใช้ (เช่น `/api/catalog` หรือ `games.json`)
+2. เพิ่มออบเจ็กต์ใหม่เข้าไปใน `SUPPORTED_MOD_TOOL_PROFILES` ใน [mod-tool-scanner.service.ts](file:///d:/me/rom_collector/web/src/app/services/mod-tool-scanner.service.ts):
+   - หากเว็บใช้ API/JSON แยกและไม่ได้เรียงเกมใหม่ไว้บนสุด ให้ระบุ `scanUrl` พร้อม `sortBy` + `sortDirection: 'desc'` (เช่น `updatedAt` หรือ `newUntil`) เพื่อคัดเฉพาะเกมล่าสุดก่อนตัด `maxGames`
+   - ระบุ `includeFields` เฉพาะฟิลด์ที่จำเป็น (เช่น `['game', 'platform', 'updatedAt']`) เพื่อลด Token ให้สั้นที่สุด
 3. เปิดหน้า `/admin/mod-tool-scanner` เลือกทีมนั้นจากช่อง **ทีมแปลเป้าหมาย** ติ๊ก **บังคับสแกนใหม่** แล้วกด **เริ่มสแกน**
-4. กด **ดู Prompt** ในประวัติการสแกนรายทีม เพื่อตรวจสอบว่าเนื้อหาที่ส่งไปให้ AI ครบถ้วนและประหยัด Token ตามต้องการ (หากยังไม่ตรง ให้ปรับ `scanUrl`, `maxContentChars`, `maxGames`, หรือ `sortBy` ในโปรไฟล์ของทีมนั้น)
+4. กด **ดู Prompt** ในประวัติการสแกนรายทีม เพื่อตรวจสอบว่าเนื้อหาที่ส่งไปให้ AI ครบถ้วนและประหยัด Token ตามต้องการ (หากยังไม่ตรง ให้ปรับ `scanUrl`, `maxContentChars`, `maxGames`, `sortBy`, หรือ `includeFields` ในโปรไฟล์ของทีมนั้น)
 
 ---
 
 ## 5. เงื่อนไขการทำงานและข้อควรรู้
 
+- **การเทียบชื่อเกมที่มีตัวอักษร Latin Accent (เช่น `Pokémon`):** หน้า `/add` มีการแปลง `é` เป็น `e` ก่อนบันทึกลง DB ดังนั้น `normalizeGameTitleKey()` จะตัด Latin Combining Diacritical Marks (`\u0300-\u036f`) ออกด้วย `.normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC')` เพื่อเทียบชื่อให้ตรงกันโดยไม่กระทบสระ/วรรณยุกต์ภาษาไทย
 - **การตรวจจับเกมอัปเดตเวอร์ชัน:** ระบบเทียบเฉพาะบรรทัดแรกของ `patchVersion` (ตัด `v` / `V` / `Ver.` / ช่องว่างออก) และจะขึ้นการ์ดอัปเดตเฉพาะเมื่อ **ทั้งใน DB และเว็บ Mod Tool มีเลขเวอร์ชันไม่ตรงกัน**
 - **รูปแบบ `patchVersion` ที่ AI สร้าง:** บรรทัดแรกเป็นเลขเวอร์ชันสั้นๆ เท่านั้น (เพื่อให้การ์ดหน้าแรกตัดแสดงได้ถูกต้อง) และบรรทัดถัดมาเป็นรายการสรุปภาษาไทยขึ้นต้นด้วย `- ` (ห้ามใช้ `·`)
 - **การซิงค์ Edge Cache:** ปุ่ม **อัปเดตเลย** และหน้า `/add` จะบันทึกเข้า Firebase RTDB เท่านั้น เมื่อเพิ่มหรืออัปเดตเสร็จทั้งหมดแล้ว ให้กด **ซิงค์ข้อมูล Edge** ในเมนู Sidebar ด้วยตนเอง

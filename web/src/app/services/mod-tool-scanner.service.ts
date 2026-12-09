@@ -38,10 +38,10 @@ export interface ModToolTranslatorProfile {
 export const SUPPORTED_MOD_TOOL_PROFILES: readonly ModToolTranslatorProfile[] = [
   {
     shortName: 'monster-plae',
-    scanUrl: 'https://monster-plae.pages.dev/patches/patches.json',
-    sortBy: 'newUntil',
+    scanUrl: 'https://monster-plae.pages.dev/api/catalog',
+    sortBy: 'updatedAt',
     sortDirection: 'desc',
-    includeFields: ['game', 'platform', 'newUntil']
+    includeFields: ['game', 'platform', 'updatedAt']
   }
 ];
 

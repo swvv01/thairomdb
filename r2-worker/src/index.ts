@@ -979,7 +979,7 @@ function compactCatalogJson(
     catalogArray = parsed;
   } else if (parsed && typeof parsed === 'object') {
     const obj = parsed as Record<string, unknown>;
-    for (const key of ['games', 'patches', 'items', 'data', 'list']) {
+    for (const key of ['games', 'patches', 'items', 'data', 'list', 'rows']) {
       if (Array.isArray(obj[key])) {
         catalogArray = obj[key] as unknown[];
         break;
@@ -989,28 +989,41 @@ function compactCatalogJson(
 
   if (!catalogArray || catalogArray.length === 0) return null;
 
-  const isGameItem = (item: unknown): item is Record<string, unknown> => {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+  const flattenItem = (rawItem: unknown): Record<string, unknown> | null => {
+    if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) return null;
+    const obj = rawItem as Record<string, unknown>;
+    if (obj['hidden'] === true) return null;
+    const entry = obj['entry'];
+    if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+      const merged: Record<string, unknown> = { ...(entry as Record<string, unknown>) };
+      for (const [k, v] of Object.entries(obj)) {
+        if (k !== 'entry' && merged[k] === undefined) {
+          merged[k] = v;
+        }
+      }
+      return merged;
+    }
+    return obj;
+  };
+
+  const isGameItem = (item: Record<string, unknown> | null): item is Record<string, unknown> => {
+    if (!item) return false;
     const keys = Object.keys(item).map((k) => k.toLowerCase());
     return keys.some((k) => k === 'game' || k === 'title' || k === 'gametitle' || k === 'name' || k === 'id');
   };
 
-  if (!catalogArray.slice(0, 5).some(isGameItem)) return null;
+  const normalizedItems = catalogArray.map(flattenItem).filter(isGameItem);
+  if (normalizedItems.length === 0) return null;
 
   const sorted = sortBy
-    ? [...catalogArray].sort((a, b) => {
-        const aObj = a && typeof a === 'object' ? (a as Record<string, unknown>) : undefined;
-        const bObj = b && typeof b === 'object' ? (b as Record<string, unknown>) : undefined;
-        return compareCatalogField(aObj?.[sortBy], bObj?.[sortBy], sortDirection);
-      })
-    : catalogArray;
+    ? [...normalizedItems].sort((a, b) => compareCatalogField(a[sortBy], b[sortBy], sortDirection))
+    : normalizedItems;
 
   const sliced = maxGames > 0 ? sorted.slice(0, maxGames) : sorted;
   const includeSet = includeFields && includeFields.length > 0
     ? new Set(includeFields.map((f) => f.toLowerCase()))
     : null;
   const compacted = sliced
-    .filter(isGameItem)
     .map((item) => {
       const cleanItem: Record<string, unknown> = {};
       for (const [key, val] of Object.entries(item)) {
