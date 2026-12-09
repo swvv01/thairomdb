@@ -60,7 +60,7 @@ export const routes: Routes = [
     canActivate: [adminGuard] 
   },
   { 
-    path: 'admin/mod-tool-scanner', 
+    path: 'scanner', 
     loadComponent: () => import('./pages/admin-mod-tool-scanner-page.component').then(m => m.AdminModToolScannerPageComponent), 
     canActivate: [adminGuard] 
   },

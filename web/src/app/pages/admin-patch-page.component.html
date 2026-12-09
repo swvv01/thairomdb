@@ -314,6 +314,8 @@
               [disabled]="loadingData"><i class="fa-solid fa-clock mr-1" aria-hidden="true"></i>ตอนนี้</button>
             <button class="border px-3 py-2 font-bold button" type="button" (click)="setUpdateDateTomorrow()"
               [disabled]="loadingData"><i class="fa-solid fa-calendar-day mr-1" aria-hidden="true"></i>พรุ่งนี้</button>
+            <button class="border px-3 py-2 font-bold button" type="button" (click)="setUpdateDateYesterday()"
+              [disabled]="loadingData"><i class="fa-solid fa-clock-rotate-left mr-1" aria-hidden="true"></i>เมื่อวาน</button>
           </div>
           <input id="update-date-input" #updateDateInput class="admin-input" formControlName="updateDate"
             type="datetime-local" />

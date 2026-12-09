@@ -33,7 +33,107 @@ export interface ModToolTranslatorProfile {
   sortDirection?: 'asc' | 'desc';
   /** ระบุรายชื่อฟิลด์ใน JSON ที่ต้องการเก็บไว้เท่านั้น (หากระบุจะตัดฟิลด์อื่นออกทั้งหมด) */
   includeFields?: string[];
+  /** ดึงและแปลงจาก JSON โดยตรง ไม่ต้องส่งให้ Gemini AI */
+  directJson?: boolean;
+  /** ตารางแปลงชื่อเครื่องเกม (key: ตัวพิมพ์เล็กจาก JSON, value: system shortName ใน DB) */
+  platformMap?: Record<string, string>;
+  /** เทมเพลตลิงก์ Patch Tool เฉพาะเกม โดยแทนที่ {id} หรือ {slug} ด้วยค่าจาก JSON */
+  patchToolUrlTemplate?: string;
+  /** ตัดวงเล็บชื่อเครื่องเกมและแท็กเวอร์ชันท้ายชื่อเกมออก (เช่น "Game (GBA) V1.2" -> "Game") */
+  stripTitlePlatformSuffix?: boolean;
+  /** ตัดคำอธิบายภาษาไทยหลัง " — " ท้ายชื่อเกมออก (เช่น "Game — ชื่อไทย" -> "Game") */
+  stripTitleThaiSubtitle?: boolean;
+  /** แยกเฉพาะเลขเวอร์ชัน vX.Y.Z จากฟิลด์ version (เช่น "ภาษาไทย v1.1" -> "v1.1") */
+  extractVersionOnly?: boolean;
+  /** แทนที่ prefix URL ของรูปปก (เช่น โดเมนเก่า -> โดเมนใหม่) */
+  coverUrlReplace?: { from: string; to: string };
+  /** กรองรายการ JSON ที่ Worker ก่อนเรียง/ตัด maxGames (เช่น { status: 'published' }) */
+  filterEquals?: Record<string, string | boolean>;
+  /** ตัดรายการ JSON ที่ตรงกับเงื่อนไขออกก่อนเรียง/ตัด maxGames (เช่น { platform: 'switch' }) */
+  filterNotEquals?: Record<string, string | boolean>;
+  /** ตัดเอาเฉพาะรายละเอียดแพตช์ที่อยู่หลังหัวข้อแรกที่พบใน description (เช่น ['รายละเอียดการแปล', 'Note :']) */
+  descriptionMarkers?: string[];
+  /** ตัดคำนำหน้าเวอร์ชันใน note เช่น "อัปเดตแพตช์ v1.0.4:" หรือ "เพิ่มเข้าคลังม็อดภาษาไทย v1.0.0" */
+  stripNoteVersionPrefix?: boolean;
 }
+
+export const MONSTER_PLAE_PLATFORM_MAP: Record<string, string> = {
+  'android': 'PORT',
+  'game boy': 'GB',
+  'game boy advance': 'GBA',
+  'game boy color': 'GBC',
+  'game gear': 'GG',
+  'gamecube': 'GC',
+  'nintendo 3ds': '3DS',
+  'nintendo 64': 'N64',
+  'nintendo ds': 'NDS',
+  'pc': 'PORT',
+  'pc (windows)': 'PORT',
+  'pc (windows) / android': 'PORT',
+  'pc-fx': 'PCFX',
+  'playstation': 'PSX',
+  'playstation 2': 'PS2',
+  'playstation 3': 'PS3',
+  'ps vita': 'PSV',
+  'psp': 'PSP',
+  'sega genesis': 'MD',
+  'sega master system': 'MS',
+  'sega saturn': 'SS',
+  'super nintendo': 'SFC',
+  'wii': 'Wii',
+  'wii u': 'WiiU',
+  'wonderswan color': 'WSC'
+};
+
+export const NONPLAE_PLATFORM_MAP: Record<string, string> = {
+  '3ds': '3DS',
+  'game boy': 'GB',
+  'gb': 'GB',
+  'game boy advance': 'GBA',
+  'gba': 'GBA',
+  'game boy color': 'GBC',
+  'gbc': 'GBC',
+  'movie': 'PSP',
+  'n64': 'N64',
+  'nds': 'NDS',
+  'nes': 'FC',
+  'pc - unreal engine': 'PORT',
+  'playstation': 'PSX',
+  'ps1': 'PSX',
+  'ps2': 'PS2',
+  'ps vita': 'PSV',
+  'psp': 'PSP',
+  'snes': 'SFC',
+  'super famicom': 'SFC',
+  'super nintendo': 'SFC',
+  'wii': 'Wii'
+};
+
+export const HAPPY2YOU_PLATFORM_MAP: Record<string, string> = {
+  'gb': 'GB',
+  'gba': 'GBA',
+  'gbc': 'GBC',
+  'gg': 'GG',
+  'md': 'MD',
+  'nds': 'NDS',
+  'nes': 'FC',
+  'ps': 'PSX',
+  'psp': 'PSP',
+  'snes': 'SFC',
+  'wii': 'Wii'
+};
+
+export const TALUBGAMETHAI_PLATFORM_MAP: Record<string, string> = {
+  '3ds': '3DS',
+  'gba': 'GBA',
+  'gc': 'GC',
+  'nds': 'NDS',
+  'ps1': 'PSX',
+  'ps2': 'PS2',
+  'psp': 'PSP',
+  'psv': 'PSV',
+  'snes': 'SFC'
+};
 
 export const SUPPORTED_MOD_TOOL_PROFILES: readonly ModToolTranslatorProfile[] = [
   {
@@ -41,7 +141,73 @@ export const SUPPORTED_MOD_TOOL_PROFILES: readonly ModToolTranslatorProfile[] = 
     scanUrl: 'https://monster-plae.pages.dev/api/catalog',
     sortBy: 'updatedAt',
     sortDirection: 'desc',
-    includeFields: ['game', 'platform', 'updatedAt']
+    includeFields: ['id', 'game', 'name', 'description', 'platform', 'image', 'updatedAt'],
+    directJson: true,
+    platformMap: MONSTER_PLAE_PLATFORM_MAP,
+    patchToolUrlTemplate: 'https://monster-plae.pages.dev/?game={id}'
+  },
+  {
+    shortName: 'nonplae',
+    scanUrl: 'https://www.nonplae.com/api/patch-games',
+    sortBy: 'patchUpdatedAt',
+    sortDirection: 'desc',
+    includeFields: ['slug', 'title', 'versionTag', 'description', 'platformTag', 'coverImageUrl', 'patchUpdatedAt'],
+    directJson: true,
+    stripTitlePlatformSuffix: true,
+    platformMap: NONPLAE_PLATFORM_MAP,
+    patchToolUrlTemplate: 'https://www.nonplae.com/?game={slug}'
+  },
+  {
+    shortName: 'happy2you.net',
+    scanUrl: 'https://happy2you.net/api/games',
+    filterEquals: { status: 'published' },
+    sortBy: 'updated_at',
+    sortDirection: 'desc',
+    includeFields: ['slug', 'title', 'current_version', 'description', 'platform', 'cover', 'updated_at'],
+    directJson: true,
+    platformMap: HAPPY2YOU_PLATFORM_MAP,
+    patchToolUrlTemplate: 'https://happy2you.net/games/{slug}',
+    descriptionMarkers: ['รายละเอียดการแปล', 'Note :']
+  },
+  {
+    shortName: 'TaLubGameThai',
+    scanUrl: 'https://talub-game-thai.pages.dev/catalog-index.js',
+    filterNotEquals: { platform: 'switch' },
+    sortBy: 'effectiveUpdatedAt',
+    sortDirection: 'desc',
+    includeFields: ['slug', 'title', 'platform', 'version', 'description', 'cover', 'effectiveUpdatedAt'],
+    directJson: true,
+    platformMap: TALUBGAMETHAI_PLATFORM_MAP,
+    patchToolUrlTemplate: 'https://talub-game-thai.pages.dev/game.html?game={slug}',
+    stripNoteVersionPrefix: true
+  },
+  {
+    shortName: 'PlaeGameKao',
+    scanUrl: 'https://thai-patch-library.windswitchnsp.chatgpt.site/plaegamekao/catalog.mjs',
+    sortBy: 'date',
+    sortDirection: 'desc',
+    includeFields: ['id', 'name', 'platform', 'version', 'cover', 'date'],
+    directJson: true,
+    platformMap: {
+      'game boy': 'GB',
+      'game boy color': 'GBC',
+      'game gear': 'GG',
+      'gba': 'GBA',
+      'nintendo 3ds': '3DS',
+      'nintendo ds': 'NDS',
+      'nintendo dsi / 3ds': 'NDS',
+      'ps vita': 'PSV',
+      'ps1': 'PSX',
+      'ps2': 'PS2',
+      'psp': 'PSP',
+      'snes': 'SFC'
+    },
+    stripTitleThaiSubtitle: true,
+    extractVersionOnly: true,
+    coverUrlReplace: {
+      from: 'https://thiwazar.github.io/Plaegamekao/',
+      to: 'https://thai-patch-library.windswitchnsp.chatgpt.site/library/'
+    }
   }
 ];
 
@@ -50,6 +216,9 @@ export interface ScannedModGame {
   system: string;
   patchVersion: string;
   coverUrl: string;
+  patchTool?: string;
+  updatedAtText?: string;
+  updatedAtIso?: string;
 }
 
 export interface ScanModToolResponse {
@@ -59,11 +228,12 @@ export interface ScanModToolResponse {
   model: string;
   games: ScannedModGame[];
   prompt?: string;
+  rawCatalog?: Record<string, unknown>[];
 }
 
 export interface ModToolDiffCard {
   key: string;
-  kind: 'new' | 'update';
+  kind: 'new' | 'update' | 'existing';
   translatorId: string;
   translatorName: string;
   translatorShortName: string;
@@ -75,12 +245,17 @@ export interface ModToolDiffCard {
   existingVersionLine?: string;
   existingCoverUrl?: string;
   editablePatchVersion?: string;
+  patchTool?: string;
+  updatedAtText?: string;
+  updatedAtIso?: string;
 }
+
+export type ScanUpdateDateMode = 'source' | 'now' | 'yesterday' | 'tomorrow';
 
 export interface TranslatorScanLog {
   translatorId: string;
   translatorName: string;
-  status: 'ok' | 'unchanged' | 'error' | 'quota';
+  status: 'ok' | 'error' | 'quota';
   message: string;
   gameCount: number;
   newCount: number;
@@ -88,10 +263,17 @@ export interface TranslatorScanLog {
   scannedAt: string;
 }
 
+export interface AcknowledgedGameVersion {
+  version: string;
+  updatedAt: number;
+}
+
+export const MAX_ACKNOWLEDGED_GAMES = 200;
+
 export interface PersistedModScanState {
   cards: ModToolDiffCard[];
-  translatorHashes: Record<string, string>;
   translatorLogs: Record<string, TranslatorScanLog>;
+  acknowledgedVersions: Record<string, AcknowledgedGameVersion>;
   hiddenKeys: string[];
   openedKeys: string[];
   completedKeys: string[];
@@ -104,8 +286,10 @@ export interface PatchPrefillPayload {
   gameTitle: string;
   system: string;
   patchVersion: string;
+  patchTool?: string;
   coverUrl?: string;
   haveUpdateFlag?: boolean;
+  updateDate?: string;
 }
 
 export interface ParsedFbPostResult {
@@ -130,6 +314,8 @@ const MODEL_STORAGE_KEY = 'thairomdb_mod_scanner_model';
 const MODELS_LIST_STORAGE_KEY = 'thairomdb_mod_scanner_models';
 const MAX_CONTENT_CHARS_STORAGE_KEY = 'thairomdb_mod_scanner_max_chars';
 const MAX_GAMES_STORAGE_KEY = 'thairomdb_mod_scanner_max_games';
+const UPDATE_DATE_MODE_STORAGE_KEY = 'thairomdb_mod_scanner_update_date_mode';
+const SELECTED_TRANSLATOR_STORAGE_KEY = 'thairomdb_mod_scanner_selected_translator';
 const DISABLED_TEAMS_STORAGE_KEY = 'thairomdb_mod_scanner_disabled_teams';
 const SCAN_STATE_STORAGE_KEY = 'thairomdb_mod_scanner_state';
 const PREFILL_KEY_PREFIX = 'thairomdb_patch_prefill_';
@@ -145,21 +331,239 @@ export function normalizeVersionLine(patchVersion: string): string {
     .trim();
 }
 
+export function extractVersionLineFromText(nameText: string, descriptionText: string): string {
+  const versionPattern = /\b(?:v|ver\.?|version)\s*(\d+(?:\.\d+)*(?:\s*(?:beta|alpha|rc\d*|fix\d*))?)/i;
+  for (const source of [nameText, descriptionText.slice(0, 200)]) {
+    const match = source.match(versionPattern);
+    if (match?.[1]) {
+      return `v${match[1].replace(/\s+/g, ' ').trim()}`;
+    }
+  }
+  return '';
+}
+
+export function resolveDirectCoverUrl(rawImage: string, baseUrl: string): string {
+  const trimmed = rawImage.trim();
+  if (!trimmed || trimmed.startsWith('data:')) return '';
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    return trimmed;
+  }
+  try {
+    const origin = new URL(baseUrl).origin;
+    const withoutLeadingDot = trimmed.replace(/^\.+/, '').replace(/^\/+/, '');
+    if (!withoutLeadingDot) return '';
+    return `${origin}/${withoutLeadingDot}`;
+  } catch {
+    return '';
+  }
+}
+
+export function cleanDirectGameTitle(
+  title: string,
+  stripPlatformSuffix = false,
+  stripThaiSubtitle = false
+): string {
+  let result = String(title ?? '').trim().replace(/\s+/g, ' ');
+  if (stripThaiSubtitle) {
+    result = result.replace(/\s+[—–-]\s+[\u0E00-\u0E7F].*$/, '').trim();
+  }
+  if (stripPlatformSuffix) {
+    result = result.replace(/\s*\([^)]+\)\s*(?:v\d+(?:\.\d+)*)?\s*$/i, '').trim();
+  }
+  return result.replace(/\s+/g, ' ').trim();
+}
+
+export function extractDescriptionAfterMarkers(descText: string, markers?: readonly string[]): string {
+  const trimmed = descText.trim();
+  if (!trimmed || !markers || markers.length === 0) return trimmed;
+  const lower = trimmed.toLowerCase();
+  for (const marker of markers) {
+    const cleanMarker = marker.trim().toLowerCase();
+    if (!cleanMarker) continue;
+    const idx = lower.indexOf(cleanMarker);
+    if (idx !== -1) {
+      return trimmed.slice(idx + cleanMarker.length).replace(/^[\s:：]+/, '').trim();
+    }
+  }
+  return trimmed;
+}
+
+export function stripNoteVersionPrefixText(descText: string): string {
+  const trimmed = descText.trim();
+  if (!trimmed) return '';
+  const withoutLead = trimmed.replace(
+    /^(?:อัปเดตแพตช์|เปิดตัวม็อดภาษาไทย|เพิ่มเข้าคลังม็อดภาษาไทย)\s*(?:v\d+(?:\.\d+)*)?/i,
+    ''
+  );
+  if (withoutLead === trimmed) return trimmed;
+  return withoutLead
+    .replace(/^\s*\([^)]*\)\s*[:：]\s*/, '')
+    .replace(/^\s*[:：]\s*/, '')
+    .trim();
+}
+
+export function parseCardDate(raw: unknown): Date | null {
+  if (raw === undefined || raw === null || raw === '') return null;
+  let date: Date;
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw) || raw <= 0) return null;
+    date = new Date(raw);
+  } else {
+    const str = String(raw).trim();
+    if (!str) return null;
+    const num = Number(str);
+    if (Number.isFinite(num) && /^\d{10,13}$/.test(str)) {
+      date = new Date(str.length === 10 ? num * 1000 : num);
+    } else {
+      date = new Date(str);
+    }
+  }
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+export function formatCardDateTime(raw: unknown): string {
+  const date = parseCardDate(raw);
+  if (!date) return '';
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  const yyyy = date.getFullYear();
+  const mm = pad2(date.getMonth() + 1);
+  const dd = pad2(date.getDate());
+  const hh = pad2(date.getHours());
+  const min = pad2(date.getMinutes());
+  return `${yyyy}-${mm}-${dd} ${hh}:${min}`;
+}
+
+export function resolveScanUpdateDateIso(
+  mode: ScanUpdateDateMode,
+  sourceIso?: string,
+  now = new Date()
+): string {
+  switch (mode) {
+    case 'source': {
+      const parsed = parseCardDate(sourceIso);
+      return (parsed ?? now).toISOString();
+    }
+    case 'yesterday':
+      return new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 23, 59, 0, 0).toISOString();
+    case 'tomorrow':
+      return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 0).toISOString();
+    case 'now':
+    default:
+      return now.toISOString();
+  }
+}
+
+export function mapDirectCatalogItems(
+  items: readonly Record<string, unknown>[],
+  baseUrl: string,
+  platformMap?: Record<string, string>,
+  patchToolUrlTemplate?: string,
+  options?: {
+    stripTitlePlatformSuffix?: boolean;
+    stripTitleThaiSubtitle?: boolean;
+    descriptionMarkers?: readonly string[];
+    stripNoteVersionPrefix?: boolean;
+    extractVersionOnly?: boolean;
+    coverUrlReplace?: { from: string; to: string };
+  }
+): ScannedModGame[] {
+  return items
+    .map((item) => {
+      const rawTitle = String(item['game'] ?? item['title'] ?? item['gameTitle'] ?? item['name'] ?? '');
+      const gameTitle = cleanDirectGameTitle(
+        rawTitle,
+        options?.stripTitlePlatformSuffix,
+        options?.stripTitleThaiSubtitle
+      );
+      if (!gameTitle) return null;
+
+      const rawPlatform = String(item['platform'] ?? item['platformTag'] ?? item['system'] ?? '').trim();
+      const mappedSystem = platformMap?.[rawPlatform.toLowerCase()] ?? rawPlatform;
+
+      const nameText = String(item['name'] ?? '').replace(/\u00b7/g, '-').trim();
+      const rawDescText = String(item['description'] ?? '').replace(/\u00b7/g, '-').trim();
+      const markedDescText = extractDescriptionAfterMarkers(rawDescText, options?.descriptionMarkers);
+      const descText = options?.stripNoteVersionPrefix
+        ? stripNoteVersionPrefixText(markedDescText)
+        : markedDescText;
+      const rawVersionTag = String(item['versionTag'] ?? item['current_version'] ?? item['version'] ?? '').replace(/\u00b7/g, '-').trim();
+      const extractedVersion = options?.extractVersionOnly
+        ? extractVersionLineFromText(rawVersionTag, '')
+        : '';
+      const formattedVersionTag = rawVersionTag
+        ? (/^\d/.test(rawVersionTag) ? `v${rawVersionTag}` : rawVersionTag)
+        : '';
+      const versionLine = extractedVersion || formattedVersionTag || extractVersionLineFromText(nameText, rawDescText);
+      const patchVersion = versionLine
+        ? (descText ? `${versionLine}\n${descText}` : versionLine)
+        : '';
+
+      const rawCover = String(item['image'] ?? item['coverImageUrl'] ?? item['coverUrl'] ?? item['cover'] ?? '').trim();
+      const replacedCover = options?.coverUrlReplace && rawCover
+        ? rawCover.replace(options.coverUrlReplace.from, options.coverUrlReplace.to)
+        : rawCover;
+      const coverUrl = resolveDirectCoverUrl(replacedCover, baseUrl);
+      const itemId = String(item['id'] ?? '').trim();
+      const itemSlug = String(item['slug'] ?? '').trim();
+      let patchTool: string | undefined;
+      if (patchToolUrlTemplate) {
+        let resolvedUrl = patchToolUrlTemplate;
+        if (resolvedUrl.includes('{id}') && itemId) {
+          resolvedUrl = resolvedUrl.replaceAll('{id}', encodeURIComponent(itemId));
+        }
+        if (resolvedUrl.includes('{slug}') && itemSlug) {
+          resolvedUrl = resolvedUrl.replaceAll('{slug}', encodeURIComponent(itemSlug));
+        }
+        if (!resolvedUrl.includes('{id}') && !resolvedUrl.includes('{slug}')) {
+          patchTool = resolvedUrl;
+        }
+      }
+      const rawDate = item['effectiveUpdatedAt'] ?? item['updatedAt'] ?? item['patchUpdatedAt'] ?? item['updated_at'] ?? item['date'];
+      const parsedDate = parseCardDate(rawDate);
+      const updatedAtText = formatCardDateTime(rawDate);
+      const updatedAtIso = parsedDate ? parsedDate.toISOString() : '';
+      return {
+        gameTitle,
+        system: mappedSystem,
+        patchVersion,
+        coverUrl,
+        ...(patchTool ? { patchTool } : {}),
+        ...(updatedAtText ? { updatedAtText } : {}),
+        ...(updatedAtIso ? { updatedAtIso } : {})
+      };
+    })
+    .filter((g): g is ScannedModGame => g !== null);
+}
+
 export function normalizeGameTitleKey(title: string): string {
   return String(title ?? '')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .normalize('NFC')
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .replace(/\s+/g, ' ')
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, '')
     .trim();
+}
+
+export function buildAcknowledgedGameKey(translatorId: string, gameTitle: string): string {
+  return `${translatorId}:${normalizeGameTitleKey(gameTitle)}`;
+}
+
+export function pruneAcknowledgedVersions(
+  map: Record<string, AcknowledgedGameVersion>,
+  maxEntries = MAX_ACKNOWLEDGED_GAMES
+): Record<string, AcknowledgedGameVersion> {
+  const entries = Object.entries(map);
+  if (entries.length <= maxEntries) return { ...map };
+  entries.sort((a, b) => b[1].updatedAt - a[1].updatedAt);
+  return Object.fromEntries(entries.slice(0, maxEntries));
 }
 
 export function diffScannedGames(
   translator: Translator,
   scanned: readonly ScannedModGame[],
-  existingPatches: readonly Patch[]
+  existingPatches: readonly Patch[],
+  acknowledgedVersions?: Record<string, AcknowledgedGameVersion>
 ): ModToolDiffCard[] {
   const translatorPatches = existingPatches.filter((p) => p.translatorId === translator.id);
   const patchByTitle = new Map<string, Patch>();
@@ -184,8 +588,39 @@ export function diffScannedGames(
     const patchVersion = String(item.patchVersion ?? '').trim();
     const coverUrl = String(item.coverUrl ?? '').trim();
     const existing = patchByTitle.get(titleKey);
+    const scannedVer = normalizeVersionLine(patchVersion);
+    const ack = acknowledgedVersions?.[buildAcknowledgedGameKey(translator.id, gameTitle)];
+
+    const updatedAtText = String(item.updatedAtText ?? '').trim();
+    const updatedAtIso = String(item.updatedAtIso ?? '').trim();
+    const sharedMeta = {
+      ...(item.patchTool ? { patchTool: item.patchTool } : {}),
+      ...(updatedAtText ? { updatedAtText } : {}),
+      ...(updatedAtIso ? { updatedAtIso } : {})
+    };
 
     if (!existing) {
+      if (ack && scannedVer && ack.version !== scannedVer) {
+        const key = `update:${translator.id}:${titleKey}`;
+        if (seenKeys.has(key)) continue;
+        seenKeys.add(key);
+        cards.push({
+          key,
+          kind: 'update',
+          translatorId: translator.id,
+          translatorName: translator.name,
+          translatorShortName: translator.shortName,
+          gameTitle,
+          system,
+          patchVersion,
+          coverUrl,
+          existingVersionLine: ack.version ? `v${ack.version} (Up-to-date เดิม)` : '',
+          editablePatchVersion: patchVersion,
+          ...sharedMeta
+        });
+        continue;
+      }
+
       const key = `new:${translator.id}:${titleKey}`;
       if (seenKeys.has(key)) continue;
       seenKeys.add(key);
@@ -198,18 +633,20 @@ export function diffScannedGames(
         gameTitle,
         system,
         patchVersion,
-        coverUrl
+        coverUrl,
+        editablePatchVersion: patchVersion,
+        ...sharedMeta
       });
       continue;
     }
 
     const existingVer = normalizeVersionLine(existing.patchVersion);
-    const scannedVer = normalizeVersionLine(patchVersion);
-    if (existingVer && scannedVer && existingVer !== scannedVer) {
+    const existingFirstLine = String(existing.patchVersion ?? '').trim().split(/\r?\n/)[0]?.trim() || '';
+
+    if (scannedVer && existingVer !== scannedVer) {
       const key = `update:${existing.id}`;
       if (seenKeys.has(key)) continue;
       seenKeys.add(key);
-      const existingFirstLine = String(existing.patchVersion ?? '').trim().split(/\r?\n/)[0]?.trim() || existingVer;
       cards.push({
         key,
         kind: 'update',
@@ -223,9 +660,31 @@ export function diffScannedGames(
         existingPatchId: existing.id,
         existingVersionLine: existingFirstLine,
         existingCoverUrl: existing.coverUrl || '',
-        editablePatchVersion: patchVersion
+        editablePatchVersion: patchVersion,
+        ...sharedMeta
       });
+      continue;
     }
+
+    const key = `existing:${existing.id}`;
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    cards.push({
+      key,
+      kind: 'existing',
+      translatorId: translator.id,
+      translatorName: translator.name,
+      translatorShortName: translator.shortName,
+      gameTitle: existing.gameTitle,
+      system: existing.system || system,
+      patchVersion,
+      coverUrl: coverUrl || existing.coverUrl || '',
+      existingPatchId: existing.id,
+      existingVersionLine: existingFirstLine,
+      existingCoverUrl: existing.coverUrl || '',
+      editablePatchVersion: patchVersion || existing.patchVersion || '',
+      ...sharedMeta
+    });
   }
 
   return cards;
@@ -298,6 +757,31 @@ export class ModToolScannerService {
     this.writeLocalStorage(MAX_GAMES_STORAGE_KEY, String(value));
   }
 
+  getUpdateDateMode(): ScanUpdateDateMode {
+    const raw = this.readLocalStorage(UPDATE_DATE_MODE_STORAGE_KEY);
+    if (raw === 'source' || raw === 'now' || raw === 'yesterday' || raw === 'tomorrow') {
+      return raw;
+    }
+    return 'source';
+  }
+
+  saveUpdateDateMode(mode: ScanUpdateDateMode): void {
+    this.writeLocalStorage(UPDATE_DATE_MODE_STORAGE_KEY, mode);
+  }
+
+  getSelectedTranslatorId(): string {
+    return this.readLocalStorage(SELECTED_TRANSLATOR_STORAGE_KEY) ?? '';
+  }
+
+  saveSelectedTranslatorId(translatorId: string): void {
+    const trimmed = translatorId.trim();
+    if (!trimmed) {
+      this.removeLocalStorage(SELECTED_TRANSLATOR_STORAGE_KEY);
+      return;
+    }
+    this.writeLocalStorage(SELECTED_TRANSLATOR_STORAGE_KEY, trimmed);
+  }
+
   findTranslatorProfile(translator: Translator): ModToolTranslatorProfile | undefined {
     const key = translator.shortName.trim().toLowerCase();
     return SUPPORTED_MOD_TOOL_PROFILES.find((p) => p.shortName.trim().toLowerCase() === key);
@@ -324,8 +808,8 @@ export class ModToolScannerService {
   loadScanState(): PersistedModScanState {
     const empty: PersistedModScanState = {
       cards: [],
-      translatorHashes: {},
       translatorLogs: {},
+      acknowledgedVersions: {},
       hiddenKeys: [],
       openedKeys: [],
       completedKeys: [],
@@ -335,10 +819,19 @@ export class ModToolScannerService {
     if (!raw) return empty;
     try {
       const parsed = JSON.parse(raw) as Partial<PersistedModScanState>;
+      const rawAck = parsed.acknowledgedVersions && typeof parsed.acknowledgedVersions === 'object'
+        ? parsed.acknowledgedVersions
+        : {};
+      const cleanAck: Record<string, AcknowledgedGameVersion> = {};
+      for (const [k, v] of Object.entries(rawAck)) {
+        if (v && typeof v === 'object' && typeof v.version === 'string' && typeof v.updatedAt === 'number') {
+          cleanAck[k] = { version: v.version, updatedAt: v.updatedAt };
+        }
+      }
       return {
         cards: Array.isArray(parsed.cards) ? parsed.cards : [],
-        translatorHashes: parsed.translatorHashes && typeof parsed.translatorHashes === 'object' ? parsed.translatorHashes : {},
         translatorLogs: parsed.translatorLogs && typeof parsed.translatorLogs === 'object' ? parsed.translatorLogs : {},
+        acknowledgedVersions: pruneAcknowledgedVersions(cleanAck),
         hiddenKeys: Array.isArray(parsed.hiddenKeys) ? parsed.hiddenKeys : [],
         openedKeys: Array.isArray(parsed.openedKeys) ? parsed.openedKeys : [],
         completedKeys: Array.isArray(parsed.completedKeys) ? parsed.completedKeys : [],
@@ -406,13 +899,15 @@ export class ModToolScannerService {
       url: string;
       translatorName: string;
       systems: string[];
-      previousHash?: string;
       model: string;
       maxContentChars?: number;
       maxGames?: number;
       sortBy?: string;
       sortDirection?: 'asc' | 'desc';
       includeFields?: string[];
+      filterEquals?: Record<string, string | boolean>;
+      filterNotEquals?: Record<string, string | boolean>;
+      directJson?: boolean;
     },
     customApiKey?: string,
     signal?: AbortSignal
@@ -487,6 +982,10 @@ export class ModToolScannerService {
   }
 
   private async buildAuthHeaders(customApiKey?: string): Promise<HttpHeaders> {
+    const authMaybeReady = this.auth as Auth & { authStateReady?: () => Promise<void> };
+    if (typeof authMaybeReady.authStateReady === 'function') {
+      await authMaybeReady.authStateReady();
+    }
     const user = this.auth.currentUser;
     if (!user) {
       throw new ModToolScannerError('กรุณาเข้าสู่ระบบผู้ดูแลก่อนใช้งาน');

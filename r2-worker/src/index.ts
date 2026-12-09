@@ -451,36 +451,19 @@ export default {
       }
     }
 
-    // Endpoint: สแกนหน้าเว็บ Mod Tool ด้วย Gemini AI
+    // Endpoint: สแกนหน้าเว็บ Mod Tool ด้วย Gemini AI หรือดึง JSON ตรง
     if (request.method === 'POST' && url.pathname === '/api/admin/scan-mod-tool') {
-      const apiKey = request.headers.get('X-Gemini-Api-Key')?.trim() || env.GEMINI_API_KEY?.trim();
-      if (!apiKey) {
-        return jsonResponse({ error: 'ยังไม่ได้ตั้งค่า Gemini API Key (กรุณาใส่ในหน้าเว็บหรือตั้งค่า GEMINI_API_KEY ใน Worker)' }, 400, corsHeaders);
-      }
-
       try {
         const body = await request.json() as {
           url?: string;
-          translatorName?: string;
-          systems?: string[];
-          previousHash?: string;
-          model?: string;
-          maxContentChars?: number;
           maxGames?: number;
           sortBy?: string;
           sortDirection?: 'asc' | 'desc';
           includeFields?: string[];
+          filterEquals?: Record<string, string | boolean>;
+          filterNotEquals?: Record<string, string | boolean>;
         };
 
-        const model = (body?.model || 'gemini-3.8-flash').trim();
-        if (!/^[a-z0-9][a-z0-9._-]{1,64}$/i.test(model)) {
-          return jsonResponse({ error: 'ชื่อโมเดล Gemini ไม่ถูกต้อง' }, 400, corsHeaders);
-        }
-
-        const rawMaxChars = typeof body?.maxContentChars === 'number' ? body.maxContentChars : 25_000;
-        const maxContentChars = rawMaxChars === 0
-          ? 380_000
-          : Math.min(Math.max(Math.round(rawMaxChars), 5_000), 380_000);
         const rawMaxGames = typeof body?.maxGames === 'number' ? body.maxGames : 10;
         const maxGames = rawMaxGames === 0
           ? 0
@@ -495,6 +478,18 @@ export default {
               .filter((f) => /^[a-z0-9_.-]{1,64}$/i.test(f))
               .slice(0, 20)
           : undefined;
+        const sanitizeFilterMap = (raw: unknown): Record<string, string | boolean> | undefined =>
+          raw && typeof raw === 'object' && !Array.isArray(raw)
+            ? Object.fromEntries(
+                Object.entries(raw as Record<string, unknown>)
+                  .filter((entry): entry is [string, string | boolean] =>
+                    /^[a-z0-9_.-]{1,64}$/i.test(entry[0]) && (typeof entry[1] === 'string' || typeof entry[1] === 'boolean')
+                  )
+                  .slice(0, 10)
+              )
+            : undefined;
+        const filterEquals = sanitizeFilterMap(body?.filterEquals);
+        const filterNotEquals = sanitizeFilterMap(body?.filterNotEquals);
 
         const cleanedUrl = cleanModToolUrl(body?.url ?? '');
         const parsed = parsePublicHttpUrl(cleanedUrl);
@@ -502,108 +497,26 @@ export default {
           return jsonResponse({ error: 'URL ของ Mod Tool ไม่ถูกต้อง' }, 400, corsHeaders);
         }
 
-        const { finalUrl, combinedText } = await fetchModToolContent(
+        const { finalUrl, catalogItems } = await fetchModToolContent(
           parsed.toString(),
-          maxContentChars,
+          380_000,
           maxGames,
           sortBy,
           sortDirection,
-          includeFields
+          includeFields,
+          2000,
+          true,
+          filterEquals,
+          filterNotEquals
         );
-        const hash = await sha256Hex(combinedText);
 
-        if (body?.previousHash && hash === body.previousHash) {
-          return jsonResponse({
-            unchanged: true,
-            hash,
-            finalUrl,
-            model,
-            games: []
-          }, 200, corsHeaders);
+        if (!catalogItems || catalogItems.length === 0) {
+          return jsonResponse({ error: 'ไม่พบข้อมูล JSON รายการเกมจาก URL ที่ระบุ' }, 400, corsHeaders);
         }
-
-        const systemsList = Array.isArray(body?.systems)
-          ? body.systems.map((s) => String(s).trim()).filter(Boolean)
-          : [];
-        const translatorName = String(body?.translatorName ?? '').trim();
-
-        const prompt = buildModToolScanPrompt(translatorName, finalUrl, systemsList, combinedText, maxGames);
-        const geminiResult = await callGeminiGenerateJson(apiKey, model, prompt, {
-          type: 'OBJECT',
-          properties: {
-            games: {
-              type: 'ARRAY',
-              items: {
-                type: 'OBJECT',
-                properties: {
-                  gameTitle: { type: 'STRING' },
-                  system: { type: 'STRING' },
-                  versionLine: { type: 'STRING' },
-                  changelogBullets: {
-                    type: 'ARRAY',
-                    items: { type: 'STRING' }
-                  },
-                  coverUrl: { type: 'STRING' }
-                },
-                required: ['gameTitle', 'system', 'versionLine', 'changelogBullets', 'coverUrl']
-              }
-            }
-          },
-          required: ['games']
-        });
-
-        if (!geminiResult.ok) {
-          return jsonResponse({
-            ...geminiResult.errorBody,
-            prompt
-          }, geminiResult.status, corsHeaders);
-        }
-
-        const rawText = geminiResult.rawText || '{"games":[]}';
-        let parsedGames: Array<{
-          gameTitle?: string;
-          system?: string;
-          versionLine?: string;
-          changelogBullets?: string[];
-          coverUrl?: string;
-        }> = [];
-        try {
-          const parsedPayload = JSON.parse(rawText) as { games?: typeof parsedGames };
-          if (Array.isArray(parsedPayload.games)) {
-            parsedGames = parsedPayload.games;
-          }
-        } catch {
-          parsedGames = [];
-        }
-
-        const allGames = parsedGames
-          .map((item) => {
-            const gameTitle = String(item.gameTitle ?? '').trim().replace(/\s+/g, ' ');
-            const system = String(item.system ?? '').trim();
-            const versionLine = sanitizeVersionLine(String(item.versionLine ?? ''));
-            const bullets = Array.isArray(item.changelogBullets)
-              ? item.changelogBullets.map((b) => sanitizeBullet(String(b ?? ''))).filter(Boolean)
-              : [];
-            const patchVersion = formatPatchVersion(versionLine, bullets);
-            const coverUrl = resolveCoverUrl(String(item.coverUrl ?? ''), finalUrl);
-            return {
-              gameTitle,
-              system,
-              patchVersion,
-              coverUrl
-            };
-          })
-          .filter((item) => Boolean(item.gameTitle));
-
-        const games = maxGames > 0 ? allGames.slice(0, maxGames) : allGames;
 
         return jsonResponse({
-          unchanged: false,
-          hash,
           finalUrl,
-          model,
-          games,
-          prompt
+          rawCatalog: catalogItems
         }, 200, corsHeaders);
       } catch (err) {
         console.error('Scan mod tool failed:', err);
@@ -774,8 +687,12 @@ async function fetchModToolContent(
   maxGames = 10,
   sortBy?: string,
   sortDirection: 'asc' | 'desc' = 'desc',
-  includeFields?: string[]
-): Promise<{ finalUrl: string; combinedText: string }> {
+  includeFields?: string[],
+  maxStringLen = 350,
+  preserveNewlines = false,
+  filterEquals?: Record<string, string | boolean>,
+  filterNotEquals?: Record<string, string | boolean>
+): Promise<{ finalUrl: string; combinedText: string; catalogItems?: Record<string, unknown>[] }> {
   const headers = { 'User-Agent': 'Mozilla/5.0 (compatible; ThaiRomDB-Bot/1.0)' };
   const mainRes = await fetch(startUrl, { redirect: 'follow', headers });
   if (!mainRes.ok) {
@@ -794,12 +711,13 @@ async function fetchModToolContent(
     }
   }
 
-  // ถ้า URL หลักเป็นไฟล์ JSON รายการเกมโดยตรง ให้ย่อแล้วส่งกลับทันที
-  const directCompacted = compactCatalogJson(mainHtml, maxGames, sortBy, sortDirection, includeFields);
+  // ถ้า URL หลักเป็นไฟล์ JSON หรือ JS catalog รายการเกมโดยตรง ให้ย่อแล้วส่งกลับทันที
+  const directCompacted = compactCatalogJson(mainHtml, maxGames, sortBy, sortDirection, includeFields, maxStringLen, preserveNewlines, filterEquals, filterNotEquals);
   if (directCompacted) {
     return {
       finalUrl,
-      combinedText: `=== JSON CATALOG (${finalUrl}) ===\n${directCompacted}`.slice(0, maxTotalLen)
+      combinedText: `=== JSON CATALOG (${finalUrl}) ===\n${directCompacted.jsonText}`.slice(0, maxTotalLen),
+      catalogItems: directCompacted.items
     };
   }
 
@@ -826,6 +744,7 @@ async function fetchModToolContent(
 
   // ให้ความสำคัญกับไฟล์ .json รายการเกมก่อน (แม้ HTML หลักจะยาวเกิน maxTotalLen)
   const catalogJsonParts: string[] = [];
+  const catalogItemsAll: Record<string, unknown>[] = [];
   const otherJsonAssets: Array<{ url: string; text: string }> = [];
   const maxJsonFetchBytes = 3_000_000;
 
@@ -838,9 +757,10 @@ async function fetchModToolContent(
       const rawJson = await jsonRes.text();
       if (rawJson.length > maxJsonFetchBytes) continue;
 
-      const compacted = compactCatalogJson(rawJson, maxGames, sortBy, sortDirection, includeFields);
+      const compacted = compactCatalogJson(rawJson, maxGames, sortBy, sortDirection, includeFields, maxStringLen, preserveNewlines, filterEquals, filterNotEquals);
       if (compacted) {
-        catalogJsonParts.push(`=== JSON CATALOG (${jsonUrl}) ===\n${compacted}`);
+        catalogJsonParts.push(`=== JSON CATALOG (${jsonUrl}) ===\n${compacted.jsonText}`);
+        catalogItemsAll.push(...compacted.items);
       } else {
         otherJsonAssets.push({ url: jsonUrl, text: rawJson });
       }
@@ -852,7 +772,8 @@ async function fetchModToolContent(
   if (catalogJsonParts.length > 0) {
     return {
       finalUrl,
-      combinedText: catalogJsonParts.join('\n\n').slice(0, maxTotalLen)
+      combinedText: catalogJsonParts.join('\n\n').slice(0, maxTotalLen),
+      catalogItems: catalogItemsAll
     };
   }
 
@@ -957,34 +878,141 @@ function compareCatalogField(aVal: unknown, bVal: unknown, direction: 'asc' | 'd
   return aStr.localeCompare(bStr, 'th', { sensitivity: 'base' }) * mult;
 }
 
+function extractBalancedJsonArray(source: string, startIdx: number): unknown[] | null {
+  if (startIdx < 0 || source[startIdx] !== '[') return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+
+  for (let i = startIdx; i < source.length; i++) {
+    const ch = source[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === '[') {
+      depth++;
+    } else if (ch === ']') {
+      depth--;
+      if (depth === 0) {
+        try {
+          const parsed = JSON.parse(source.slice(startIdx, i + 1));
+          return Array.isArray(parsed) ? parsed : null;
+        } catch {
+          return null;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function extractJsWindowArray(source: string, varName: string): unknown[] | null {
+  const assignPattern = new RegExp(`window\\.${varName}\\s*=\\s*\\[`);
+  const match = assignPattern.exec(source);
+  if (!match) return null;
+  return extractBalancedJsonArray(source, match.index + match[0].length - 1);
+}
+
+function extractExportDefaultArray(source: string): unknown[] | null {
+  const match = /export\s+default\s*\[/.exec(source);
+  if (!match) return null;
+  return extractBalancedJsonArray(source, match.index + match[0].length - 1);
+}
+
+function extractCatalogJsData(rawText: string): Record<string, unknown>[] | null {
+  const catalog = extractJsWindowArray(rawText, 'GAME_CATALOG');
+  if (!catalog || catalog.length === 0) {
+    const defaultExport = extractExportDefaultArray(rawText);
+    if (!defaultExport || defaultExport.length === 0) return null;
+    return defaultExport.filter(
+      (item): item is Record<string, unknown> => Boolean(item && typeof item === 'object' && !Array.isArray(item))
+    );
+  }
+
+  const updates = extractJsWindowArray(rawText, 'GAME_UPDATES') ?? [];
+  const updatesBySlug = new Map<string, Array<{ version: string; note: string }>>();
+  for (const rawUpdate of updates) {
+    if (!rawUpdate || typeof rawUpdate !== 'object' || Array.isArray(rawUpdate)) continue;
+    const upd = rawUpdate as Record<string, unknown>;
+    const slug = String(upd['slug'] ?? '').trim();
+    const note = String(upd['note'] ?? '').trim();
+    if (!slug || !note) continue;
+    const version = String(upd['version'] ?? '').trim().toLowerCase();
+    const list = updatesBySlug.get(slug) ?? [];
+    list.push({ version, note });
+    updatesBySlug.set(slug, list);
+  }
+
+  return catalog.map((rawItem) => {
+    if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) return {};
+    const item = { ...(rawItem as Record<string, unknown>) };
+    const slug = String(item['slug'] ?? '').trim();
+    const version = String(item['version'] ?? '').trim().toLowerCase();
+    const matchedUpdates = slug ? updatesBySlug.get(slug) : undefined;
+    if (matchedUpdates && matchedUpdates.length > 0 && item['description'] === undefined) {
+      const exactMatch = version ? matchedUpdates.find((u) => u.version === version) : undefined;
+      item['description'] = (exactMatch ?? matchedUpdates[0]).note;
+    }
+    const latestUpdateAt = typeof item['latestUpdateAt'] === 'number' ? item['latestUpdateAt'] : 0;
+    const addedAtMs = typeof item['addedAt'] === 'string' ? Date.parse(item['addedAt']) : Number.NaN;
+    item['effectiveUpdatedAt'] = Math.max(
+      Number.isFinite(latestUpdateAt) ? latestUpdateAt : 0,
+      Number.isFinite(addedAtMs) ? addedAtMs : 0
+    );
+    return item;
+  });
+}
+
+function matchesFilterValue(val: unknown, expected: string | boolean): boolean {
+  if (typeof expected === 'boolean') return val === expected;
+  return typeof val === 'string' && val.trim().toLowerCase() === expected.trim().toLowerCase();
+}
+
 function compactCatalogJson(
   rawJson: string,
   maxGames: number,
   sortBy?: string,
   sortDirection: 'asc' | 'desc' = 'desc',
-  includeFields?: string[]
-): string | null {
+  includeFields?: string[],
+  maxStringLen = 350,
+  preserveNewlines = false,
+  filterEquals?: Record<string, string | boolean>,
+  filterNotEquals?: Record<string, string | boolean>
+): { jsonText: string; items: Record<string, unknown>[] } | null {
   const trimmed = rawJson.trim();
-  if (!trimmed.startsWith('[') && !trimmed.startsWith('{')) return null;
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(trimmed);
-  } catch {
-    return null;
-  }
-
   let catalogArray: unknown[] | null = null;
-  if (Array.isArray(parsed)) {
-    catalogArray = parsed;
-  } else if (parsed && typeof parsed === 'object') {
-    const obj = parsed as Record<string, unknown>;
-    for (const key of ['games', 'patches', 'items', 'data', 'list', 'rows']) {
-      if (Array.isArray(obj[key])) {
-        catalogArray = obj[key] as unknown[];
-        break;
+
+  if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return null;
+    }
+
+    if (Array.isArray(parsed)) {
+      catalogArray = parsed;
+    } else if (parsed && typeof parsed === 'object') {
+      const obj = parsed as Record<string, unknown>;
+      for (const key of ['games', 'patches', 'items', 'data', 'list', 'rows']) {
+        if (Array.isArray(obj[key])) {
+          catalogArray = obj[key] as unknown[];
+          break;
+        }
       }
     }
+  } else {
+    catalogArray = extractCatalogJsData(trimmed);
   }
 
   if (!catalogArray || catalogArray.length === 0) return null;
@@ -1015,9 +1043,19 @@ function compactCatalogJson(
   const normalizedItems = catalogArray.map(flattenItem).filter(isGameItem);
   if (normalizedItems.length === 0) return null;
 
-  const sorted = sortBy
-    ? [...normalizedItems].sort((a, b) => compareCatalogField(a[sortBy], b[sortBy], sortDirection))
+  const filterEntries = filterEquals ? Object.entries(filterEquals) : [];
+  const excludeEntries = filterNotEquals ? Object.entries(filterNotEquals) : [];
+  const filteredItems = (filterEntries.length > 0 || excludeEntries.length > 0)
+    ? normalizedItems.filter((item) =>
+        filterEntries.every(([key, expected]) => matchesFilterValue(item[key], expected)) &&
+        excludeEntries.every(([key, excluded]) => !matchesFilterValue(item[key], excluded))
+      )
     : normalizedItems;
+  if (filteredItems.length === 0) return null;
+
+  const sorted = sortBy
+    ? [...filteredItems].sort((a, b) => compareCatalogField(a[sortBy], b[sortBy], sortDirection))
+    : filteredItems;
 
   const sliced = maxGames > 0 ? sorted.slice(0, maxGames) : sorted;
   const includeSet = includeFields && includeFields.length > 0
@@ -1035,9 +1073,12 @@ function compactCatalogJson(
         }
         if (typeof val === 'string') {
           if (val.startsWith('data:image/')) continue;
-          const cleanStr = val.replace(/·/g, '-').replace(/\s+/g, ' ').trim();
+          const normalized = val.replace(/·/g, '-');
+          const cleanStr = preserveNewlines
+            ? normalized.replace(/\r\n?/g, '\n').replace(/[^\S\n]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
+            : normalized.replace(/\s+/g, ' ').trim();
           if (!cleanStr) continue;
-          cleanItem[key] = cleanStr.length > 350 ? `${cleanStr.slice(0, 350)}...` : cleanStr;
+          cleanItem[key] = cleanStr.length > maxStringLen ? `${cleanStr.slice(0, maxStringLen)}...` : cleanStr;
         } else if (typeof val === 'number' || typeof val === 'boolean') {
           cleanItem[key] = val;
         }
@@ -1046,7 +1087,10 @@ function compactCatalogJson(
     });
 
   if (compacted.length === 0) return null;
-  return JSON.stringify(compacted);
+  return {
+    jsonText: JSON.stringify(compacted),
+    items: compacted
+  };
 }
 
 function sanitizeVersionLine(raw: string): string {

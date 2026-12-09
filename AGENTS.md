@@ -98,6 +98,7 @@ The user normally keeps `web/_run_web.bat` (`npm start` / `ng serve`) running in
 When executing unit tests, prioritize testing against the active Karma runner at `http://localhost:9876/` (e.g. using `npx karma run` or checking the active runner) instead of triggering a cold build. If `http://localhost:9876/` is not running or cannot be reached, inform the user to run `_run_debug.bat` (located in `web/_run_debug.bat`) to start the test server.
 - If `karma run` reports `Executed 0 of 0 SUCCESS`, run `Push-Location web; npx tsc --noEmit -p tsconfig.spec.json; Pop-Location` to surface TypeScript errors in `.spec.ts` files.
 - In `HttpClientTestingController` specs for services that `await` Firebase `Auth` (e.g., `getIdToken()`) before issuing an HTTP request, flush with `await new Promise((resolve) => setTimeout(resolve, 0))` before `httpMock.expectOne(...)` instead of a single `await Promise.resolve()`.
+- After removing or renaming component methods/properties, run `npm run build` (or Karma) in addition to `tsc --noEmit`, since `tsc` does not validate Angular HTML template bindings.
 
 ## Cloudflare Worker (`r2-worker`) CLI Workflow
 

@@ -2,11 +2,25 @@ import { TestBed } from '@angular/core/testing';
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
 import { Auth } from '@angular/fire/auth';
 import {
+  HAPPY2YOU_PLATFORM_MAP,
+  MAX_ACKNOWLEDGED_GAMES,
+  MONSTER_PLAE_PLATFORM_MAP,
+  NONPLAE_PLATFORM_MAP,
+  TALUBGAMETHAI_PLATFORM_MAP,
   ModToolScannerError,
   ModToolScannerService,
+  buildAcknowledgedGameKey,
+  cleanDirectGameTitle,
   diffScannedGames,
+  extractDescriptionAfterMarkers,
+  formatCardDateTime,
+  mapDirectCatalogItems,
   normalizeGameTitleKey,
-  normalizeVersionLine
+  normalizeVersionLine,
+  pruneAcknowledgedVersions,
+  resolveDirectCoverUrl,
+  resolveScanUpdateDateIso,
+  stripNoteVersionPrefixText
 } from './mod-tool-scanner.service';
 import { Patch, Translator } from '../models/patch.models';
 import { environment } from '../../environments/environment';
@@ -45,14 +59,54 @@ describe('ModToolScannerService', () => {
     expect(normalizeVersionLine('')).toBe('');
   });
 
-  it('normalizes game titles for matching', () => {
-    expect(normalizeGameTitleKey('The Legend of Zelda: Minish Cap')).toBe('the legend of zelda minish cap');
-    expect(normalizeGameTitleKey('  Mother   3  ')).toBe('mother 3');
-    expect(normalizeGameTitleKey('Pokémon: Wishes of Tomorrow')).toBe('pokemon wishes of tomorrow');
-    expect(normalizeGameTitleKey('เกมแปลไทย')).toBe('เกมแปลไทย');
+  it('maps direct catalog JSON items with platformMap, version line, and cover URL', () => {
+    expect(resolveDirectCoverUrl('./api/download/cover-a.jpg', 'https://monster-plae.pages.dev/api/catalog'))
+      .toBe('https://monster-plae.pages.dev/api/download/cover-a.jpg');
+
+    const mapped = mapDirectCatalogItems(
+      [
+        {
+          id: 'threads-of-fate',
+          game: 'Threads of Fate',
+          name: 'MOD ไทย v1.1',
+          description: 'แปลครบแล้ว',
+          platform: 'PlayStation',
+          image: './api/download/cover-threads.jpg'
+        },
+        {
+          game: 'Danball Senki Boost',
+          name: '',
+          description: 'ไม่มีเลขเวอร์ชัน',
+          platform: 'PSP',
+          image: './api/download/cover-danball.jpg'
+        }
+      ],
+      'https://monster-plae.pages.dev/api/catalog',
+      MONSTER_PLAE_PLATFORM_MAP,
+      'https://monster-plae.pages.dev/?game={id}'
+    );
+
+    expect(mapped.length).toBe(2);
+    expect(mapped[0]).toEqual({
+      gameTitle: 'Threads of Fate',
+      system: 'PSX',
+      patchVersion: 'v1.1\nแปลครบแล้ว',
+      coverUrl: 'https://monster-plae.pages.dev/api/download/cover-threads.jpg',
+      patchTool: 'https://monster-plae.pages.dev/?game=threads-of-fate'
+    });
+    expect(mapped[1].patchVersion).toBe('');
+    expect(mapped[1].system).toBe('PSP');
   });
 
-  it('diffs new games and version updates only when both versions are non-empty and different', () => {
+  it('normalizes game titles for matching', () => {
+    expect(normalizeGameTitleKey('The Legend of Zelda: Minish Cap')).toBe('thelegendofzeldaminishcap');
+    expect(normalizeGameTitleKey('  Mother   3  ')).toBe('mother3');
+    expect(normalizeGameTitleKey('Pokémon: Wishes of Tomorrow')).toBe('pokemonwishesoftomorrow');
+    expect(normalizeGameTitleKey('J-Stars Victory VS+')).toBe(normalizeGameTitleKey('J Stars Victory VS'));
+    expect(normalizeGameTitleKey('เกมแปลไทย - ภาค 1')).toBe('เกมแปลไทยภาค1');
+  });
+
+  it('diffs new games, version updates (including empty DB version), and existing games', () => {
     const translator: Translator = { id: 'tr-1', shortName: 'TeamA', name: 'Team A' };
     const existing: Patch[] = [
       {
@@ -119,12 +173,18 @@ describe('ModToolScannerService', () => {
     ];
 
     const cards = diffScannedGames(translator, scanned, existing);
-    expect(cards.length).toBe(2);
+    expect(cards.length).toBe(4);
     expect(cards[0].kind).toBe('update');
     expect(cards[0].existingPatchId).toBe('p1');
     expect(cards[0].existingVersionLine).toBe('v1.0');
-    expect(cards[1].kind).toBe('new');
-    expect(cards[1].gameTitle).toBe('Terranigma');
+    expect(cards[1].kind).toBe('update');
+    expect(cards[1].existingPatchId).toBe('p2');
+    expect(cards[1].existingVersionLine).toBe('');
+    expect(cards[2].kind).toBe('existing');
+    expect(cards[2].existingPatchId).toBe('p3');
+    expect(cards[2].editablePatchVersion).toBe('v1.5\n- เพิ่มรายละเอียด');
+    expect(cards[3].kind).toBe('new');
+    expect(cards[3].editablePatchVersion).toBe('v1.0\n- ปล่อยแพตช์แรก');
   });
 
   it('sends X-Gemini-Api-Key header and maps 429 to quota error', async () => {
@@ -139,7 +199,7 @@ describe('ModToolScannerService', () => {
       'custom-key-123'
     );
 
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     const req = httpMock.expectOne(`${workerUrl}/api/admin/scan-mod-tool`);
     expect(req.request.headers.get('Authorization')).toBe('Bearer fake-jwt-token');
     expect(req.request.headers.get('X-Gemini-Api-Key')).toBe('custom-key-123');
@@ -187,5 +247,365 @@ describe('ModToolScannerService', () => {
     expect(service.getSelectedModel('gemini-3.5-flash-lite')).toBe('gemini-3.5-flash-lite');
     service.saveSelectedModel('gemini-3.6-flash');
     expect(service.getSelectedModel('gemini-3.5-flash-lite')).toBe('gemini-3.6-flash');
+  });
+
+  it('waits for authStateReady before calling fetchProxiedImage', async () => {
+    const workerUrl = environment.r2?.workerUrl ?? '';
+    const originalUser = mockAuth.currentUser;
+    let resolveReady!: () => void;
+    (mockAuth as unknown as { authStateReady?: () => Promise<void> }).authStateReady = () =>
+      new Promise<void>((resolve) => {
+        resolveReady = resolve;
+      });
+    (mockAuth as unknown as { currentUser: unknown }).currentUser = null;
+
+    const promise = service.fetchProxiedImage('https://monster-plae.pages.dev/api/download/cover-test.jpg');
+    await Promise.resolve();
+    httpMock.expectNone(`${workerUrl}/api/admin/proxy-image`);
+
+    (mockAuth as unknown as { currentUser: unknown }).currentUser = originalUser;
+    resolveReady();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const req = httpMock.expectOne(`${workerUrl}/api/admin/proxy-image`);
+    expect(req.request.method).toBe('POST');
+    expect(req.request.headers.get('Authorization')).toBe('Bearer fake-jwt-token');
+    expect(req.request.body).toEqual({ url: 'https://monster-plae.pages.dev/api/download/cover-test.jpg' });
+
+    const fakeBlob = new Blob(['img'], { type: 'image/jpeg' });
+    req.flush(fakeBlob);
+    const result = await promise;
+    expect(result.size).toBe(3);
+
+    delete (mockAuth as unknown as { authStateReady?: () => Promise<void> }).authStateReady;
+  });
+
+  it('maps Nonplae direct JSON items with title suffix stripping, versionTag, multiline description, Movie->PSP, and slug patchTool', () => {
+    expect(cleanDirectGameTitle('Dragon Quest VI (SNES) V1.2', true)).toBe('Dragon Quest VI');
+    expect(cleanDirectGameTitle('Pokemon Moemon Quetzal (GBA)', true)).toBe('Pokemon Moemon Quetzal');
+
+    const mapped = mapDirectCatalogItems(
+      [
+        {
+          slug: 'moemon-quetzal',
+          title: 'Pokemon Moemon Quetzal (GBA)',
+          versionTag: '1.0',
+          description: 'Moemon Quetzal 0.9.1\n- เนื้อเรื่องและบทสนทนา',
+          platformTag: 'GAME BOY ADVANCE',
+          coverImageUrl: '/api/media/patch-9fcfbefd.png'
+        },
+        {
+          slug: 'akira',
+          title: 'AKIRA (PSP)',
+          versionTag: '1.0',
+          description: 'ภาพยนตร์แปลไทย',
+          platformTag: 'Movie',
+          coverImageUrl: '/api/media/patch-akira.png'
+        },
+        {
+          slug: 'unreal-test',
+          title: 'Unreal Sample (PC)',
+          versionTag: '1.2',
+          description: '',
+          platformTag: 'PC - UNREAL ENGINE',
+          coverImageUrl: '/api/media/patch-pc.png'
+        }
+      ],
+      'https://www.nonplae.com/api/patch-games',
+      NONPLAE_PLATFORM_MAP,
+      'https://www.nonplae.com/?game={slug}',
+      { stripTitlePlatformSuffix: true }
+    );
+
+    expect(mapped).toEqual([
+      {
+        gameTitle: 'Pokemon Moemon Quetzal',
+        system: 'GBA',
+        patchVersion: 'v1.0\nMoemon Quetzal 0.9.1\n- เนื้อเรื่องและบทสนทนา',
+        coverUrl: 'https://www.nonplae.com/api/media/patch-9fcfbefd.png',
+        patchTool: 'https://www.nonplae.com/?game=moemon-quetzal'
+      },
+      {
+        gameTitle: 'AKIRA',
+        system: 'PSP',
+        patchVersion: 'v1.0\nภาพยนตร์แปลไทย',
+        coverUrl: 'https://www.nonplae.com/api/media/patch-akira.png',
+        patchTool: 'https://www.nonplae.com/?game=akira'
+      },
+      {
+        gameTitle: 'Unreal Sample',
+        system: 'PORT',
+        patchVersion: 'v1.2',
+        coverUrl: 'https://www.nonplae.com/api/media/patch-pc.png',
+        patchTool: 'https://www.nonplae.com/?game=unreal-test'
+      }
+    ]);
+  });
+
+  it('maps Happy2You direct JSON items with current_version, descriptionMarkers, platformMap, cover, and slug patchTool', () => {
+    expect(
+      extractDescriptionAfterMarkers(
+        'เกมส์ : 7th Dragon\n\nรายละเอียดการแปล\n- แปลเนื้อเรื่อง\n- แปลเมนู',
+        ['รายละเอียดการแปล', 'Note :']
+      )
+    ).toBe('- แปลเนื้อเรื่อง\n- แปลเมนู');
+
+    expect(
+      extractDescriptionAfterMarkers(
+        'เกมส์ : Yu Yu Hakusho\n\nNote :\n- แก้ฉาก Title',
+        ['รายละเอียดการแปล', 'Note :']
+      )
+    ).toBe('- แก้ฉาก Title');
+
+    const mapped = mapDirectCatalogItems(
+      [
+        {
+          slug: '7th-dragon-nds',
+          title: '7th Dragon',
+          current_version: '1.0',
+          description: 'เกมส์ : 7th Dragon\n\nรายละเอียดการแปล\n- แปลเนื้อเรื่อง',
+          platform: 'NDS',
+          cover: '/api/files/images/new-game/7th.jpg'
+        },
+        {
+          slug: 'rockman-8',
+          title: 'Rockman 8 - Metal Heroes',
+          current_version: '1.2',
+          description: 'Note :\n- แปลบทสนทนา',
+          platform: 'PS',
+          cover: '/api/files/images/new-game/rm8.jpg'
+        }
+      ],
+      'https://happy2you.net/api/games',
+      HAPPY2YOU_PLATFORM_MAP,
+      'https://happy2you.net/games/{slug}',
+      { descriptionMarkers: ['รายละเอียดการแปล', 'Note :'] }
+    );
+
+    expect(mapped).toEqual([
+      {
+        gameTitle: '7th Dragon',
+        system: 'NDS',
+        patchVersion: 'v1.0\n- แปลเนื้อเรื่อง',
+        coverUrl: 'https://happy2you.net/api/files/images/new-game/7th.jpg',
+        patchTool: 'https://happy2you.net/games/7th-dragon-nds'
+      },
+      {
+        gameTitle: 'Rockman 8 - Metal Heroes',
+        system: 'PSX',
+        patchVersion: 'v1.2\n- แปลบทสนทนา',
+        coverUrl: 'https://happy2you.net/api/files/images/new-game/rm8.jpg',
+        patchTool: 'https://happy2you.net/games/rockman-8'
+      }
+    ]);
+  });
+
+  it('maps TaLubGameThai catalog items with stripNoteVersionPrefix, platformMap, cover, and game.html?game={slug} patchTool', () => {
+    expect(stripNoteVersionPrefixText('เพิ่มเข้าคลังม็อดภาษาไทย v1.0.0')).toBe('');
+    expect(stripNoteVersionPrefixText('อัปเดตแพตช์ v1.0.4: แก้ไขข้อความภาษาญี่ปุ่น')).toBe('แก้ไขข้อความภาษาญี่ปุ่น');
+    expect(stripNoteVersionPrefixText('เปิดตัวม็อดภาษาไทย v1.0.0 (PSV): แปลครบ 100%')).toBe('แปลครบ 100%');
+    expect(stripNoteVersionPrefixText('อัปเดตแพตช์ v1.0.1 (เนื้อเรื่องหลักครบ)')).toBe('(เนื้อเรื่องหลักครบ)');
+
+    const mapped = mapDirectCatalogItems(
+      [
+        {
+          slug: 'torneko-no-daibouken-3',
+          title: 'Dragon Quest Characters: Torneko no Daibouken 3',
+          platform: 'ps2',
+          version: 'v1.0.4',
+          description: 'อัปเดตแพตช์ v1.0.4: แก้ไขข้อความภาษาญี่ปุ่นค้าง',
+          cover: './assets/covers/web/torneko-3.jpg'
+        },
+        {
+          slug: 'bs-koi-ha-balance',
+          title: 'BS Koi ha Balance: Battle of Lovers',
+          platform: 'snes',
+          version: 'v1.0.0',
+          description: 'เพิ่มเข้าคลังม็อดภาษาไทย v1.0.0',
+          cover: './assets/covers/web/bs-koi-ha-balance.jpg'
+        },
+        {
+          slug: 'hikaru-no-go-ps1',
+          title: 'Hikaru no Go: Insei Choujou Kessen',
+          platform: 'ps1',
+          version: 'v1.0.1',
+          description: 'อัปเดตแพตช์ v1.0.1: ปรับโฉมฟอนต์ไทย',
+          cover: './assets/covers/web/hikaru.jpg'
+        }
+      ],
+      'https://talub-game-thai.pages.dev/catalog-index.js',
+      TALUBGAMETHAI_PLATFORM_MAP,
+      'https://talub-game-thai.pages.dev/game.html?game={slug}',
+      { stripNoteVersionPrefix: true }
+    );
+
+    expect(mapped).toEqual([
+      {
+        gameTitle: 'Dragon Quest Characters: Torneko no Daibouken 3',
+        system: 'PS2',
+        patchVersion: 'v1.0.4\nแก้ไขข้อความภาษาญี่ปุ่นค้าง',
+        coverUrl: 'https://talub-game-thai.pages.dev/assets/covers/web/torneko-3.jpg',
+        patchTool: 'https://talub-game-thai.pages.dev/game.html?game=torneko-no-daibouken-3'
+      },
+      {
+        gameTitle: 'BS Koi ha Balance: Battle of Lovers',
+        system: 'SFC',
+        patchVersion: 'v1.0.0',
+        coverUrl: 'https://talub-game-thai.pages.dev/assets/covers/web/bs-koi-ha-balance.jpg',
+        patchTool: 'https://talub-game-thai.pages.dev/game.html?game=bs-koi-ha-balance'
+      },
+      {
+        gameTitle: 'Hikaru no Go: Insei Choujou Kessen',
+        system: 'PSX',
+        patchVersion: 'v1.0.1\nปรับโฉมฟอนต์ไทย',
+        coverUrl: 'https://talub-game-thai.pages.dev/assets/covers/web/hikaru.jpg',
+        patchTool: 'https://talub-game-thai.pages.dev/game.html?game=hikaru-no-go-ps1'
+      }
+    ]);
+  });
+
+  it('prunes acknowledgedVersions to 200 newest entries and surfaces acknowledged new games as update when version changes', () => {
+    const oversized: Record<string, { version: string; updatedAt: number }> = {};
+    for (let i = 0; i < 205; i++) {
+      oversized[`t1:game${i}`] = { version: '1.0', updatedAt: i };
+    }
+    const pruned = pruneAcknowledgedVersions(oversized);
+    expect(Object.keys(pruned).length).toBe(MAX_ACKNOWLEDGED_GAMES);
+    expect(pruned['t1:game0']).toBeUndefined();
+    expect(pruned['t1:game4']).toBeUndefined();
+    expect(pruned['t1:game5']).toBeDefined();
+    expect(pruned['t1:game204']).toBeDefined();
+
+    const translator = { id: 't1', name: 'Happy2You', shortName: 'happy2you.net' } as Translator;
+    const ackKey = buildAcknowledgedGameKey('t1', '7th Dragon');
+    const ackMap = { [ackKey]: { version: '1.0', updatedAt: 1000 } };
+
+    const sameVerCards = diffScannedGames(
+      translator,
+      [{ gameTitle: '7th Dragon', system: 'NDS', patchVersion: 'v1.0', coverUrl: '' }],
+      [],
+      ackMap
+    );
+    expect(sameVerCards[0].kind).toBe('new');
+
+    const updatedCards = diffScannedGames(
+      translator,
+      [{ gameTitle: '7th Dragon', system: 'NDS', patchVersion: 'v1.1', coverUrl: '' }],
+      [],
+      ackMap
+    );
+    expect(updatedCards[0].kind).toBe('update');
+    expect(updatedCards[0].existingVersionLine).toBe('v1.0 (Up-to-date เดิม)');
+  });
+
+  it('formats updatedAt timestamps to yyyy-MM-dd HH:mm and preserves updatedAtText on diff cards', () => {
+    const localDate = new Date(2026, 11, 9, 21, 5, 0);
+    expect(formatCardDateTime(localDate.getTime())).toBe('2026-12-09 21:05');
+    expect(formatCardDateTime(0)).toBe('');
+    expect(formatCardDateTime('invalid-date')).toBe('');
+
+    const mapped = mapDirectCatalogItems(
+      [
+        {
+          id: 'g1',
+          game: 'Chrono Trigger',
+          platform: 'Super Nintendo',
+          name: 'Chrono Trigger v1.0',
+          updatedAt: localDate.getTime()
+        }
+      ],
+      'https://monster-plae.pages.dev/api/catalog',
+      MONSTER_PLAE_PLATFORM_MAP
+    );
+    expect(mapped[0].updatedAtText).toBe('2026-12-09 21:05');
+
+    const translator = { id: 't1', name: 'Monster แปล', shortName: 'monster-plae' } as Translator;
+    const cards = diffScannedGames(translator, mapped, []);
+    expect(cards[0].updatedAtText).toBe('2026-12-09 21:05');
+  });
+
+  it('maps PlaeGameKao catalog items with Thai subtitle stripping, version extraction, coverUrlReplace, no patchTool, and date', () => {
+    const mapped = mapDirectCatalogItems(
+      [
+        {
+          id: 'trauma-center-under-the-knife-2-thai-v1',
+          name: 'Trauma Center: Under the Knife 2 — ศูนย์ศัลยกรรมฉุกเฉิน ภาค 2',
+          platform: 'Nintendo DS',
+          version: 'ภาษาไทย v1.1',
+          cover: 'https://thiwazar.github.io/Plaegamekao/trauma-center-under-the-knife-2/cover.png',
+          date: '2026-12-04T19:29:17+07:00'
+        },
+        {
+          id: 'catherine-full-body',
+          name: 'Catherine: Full Body',
+          platform: 'PS Vita',
+          version: 'ไทย v1.0 · เบต้า',
+          cover: 'https://thiwazar.github.io/Plaegamekao/catherine-full-body/cover.png',
+          date: '2026-12-04T12:36:19+07:00'
+        },
+        {
+          id: 'dsi-test',
+          name: 'Build Test Game',
+          platform: 'Nintendo DSi / 3DS',
+          version: 'Build068',
+          cover: 'https://thiwazar.github.io/Plaegamekao/dsi-test/cover.png'
+        }
+      ],
+      'https://thai-patch-library.windswitchnsp.chatgpt.site/plaegamekao/catalog.mjs',
+      {
+        'nintendo ds': 'NDS',
+        'ps vita': 'PSV',
+        'nintendo dsi / 3ds': 'NDS'
+      },
+      undefined,
+      {
+        stripTitleThaiSubtitle: true,
+        extractVersionOnly: true,
+        coverUrlReplace: {
+          from: 'https://thiwazar.github.io/Plaegamekao/',
+          to: 'https://thai-patch-library.windswitchnsp.chatgpt.site/library/'
+        }
+      }
+    );
+
+    expect(mapped).toEqual([
+      {
+        gameTitle: 'Trauma Center: Under the Knife 2',
+        system: 'NDS',
+        patchVersion: 'v1.1',
+        coverUrl: 'https://thai-patch-library.windswitchnsp.chatgpt.site/library/trauma-center-under-the-knife-2/cover.png',
+        updatedAtText: '2026-12-04 19:29',
+        updatedAtIso: new Date('2026-12-04T19:29:17+07:00').toISOString()
+      },
+      {
+        gameTitle: 'Catherine: Full Body',
+        system: 'PSV',
+        patchVersion: 'v1.0',
+        coverUrl: 'https://thai-patch-library.windswitchnsp.chatgpt.site/library/catherine-full-body/cover.png',
+        updatedAtText: '2026-12-04 12:36',
+        updatedAtIso: new Date('2026-12-04T12:36:19+07:00').toISOString()
+      },
+      {
+        gameTitle: 'Build Test Game',
+        system: 'NDS',
+        patchVersion: 'Build068',
+        coverUrl: 'https://thai-patch-library.windswitchnsp.chatgpt.site/library/dsi-test/cover.png'
+      }
+    ]);
+  });
+
+  it('resolves update date ISO for source, now, yesterday 23:59, and tomorrow 00:00', () => {
+    const now = new Date(2026, 11, 10, 14, 30, 0, 0);
+    const sourceIso = '2026-12-04T12:29:17.000Z';
+
+    expect(resolveScanUpdateDateIso('source', sourceIso, now)).toBe(sourceIso);
+    expect(resolveScanUpdateDateIso('source', undefined, now)).toBe(now.toISOString());
+    expect(resolveScanUpdateDateIso('now', sourceIso, now)).toBe(now.toISOString());
+    expect(resolveScanUpdateDateIso('yesterday', sourceIso, now)).toBe(
+      new Date(2026, 11, 9, 23, 59, 0, 0).toISOString()
+    );
+    expect(resolveScanUpdateDateIso('tomorrow', sourceIso, now)).toBe(
+      new Date(2026, 11, 11, 0, 0, 0, 0).toISOString()
+    );
   });
 });

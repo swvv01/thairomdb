@@ -3,7 +3,6 @@ import { of } from 'rxjs';
 import { AdminModToolScannerPageComponent } from './admin-mod-tool-scanner-page.component';
 import { ModToolScannerService } from '../services/mod-tool-scanner.service';
 import { TranslatorRepository } from '../repositories/translator.repository';
-import { SystemRepository } from '../repositories/system.repository';
 import { PatchRepository } from '../repositories/patch.repository';
 import { StatusMessageService } from '../shared/status-message.service';
 
@@ -24,6 +23,10 @@ describe('AdminModToolScannerPageComponent', () => {
     saveMaxContentChars: jasmine.createSpy('saveMaxContentChars'),
     getMaxGames: jasmine.createSpy('getMaxGames').and.returnValue(10),
     saveMaxGames: jasmine.createSpy('saveMaxGames'),
+    getUpdateDateMode: jasmine.createSpy('getUpdateDateMode').and.returnValue('source'),
+    saveUpdateDateMode: jasmine.createSpy('saveUpdateDateMode'),
+    getSelectedTranslatorId: jasmine.createSpy('getSelectedTranslatorId').and.returnValue(''),
+    saveSelectedTranslatorId: jasmine.createSpy('saveSelectedTranslatorId'),
     findTranslatorProfile: jasmine.createSpy('findTranslatorProfile').and.callFake((t: { shortName: string }) =>
       t.shortName.toLowerCase() === 'monster-plae' ? { shortName: 'monster-plae' } : undefined
     ),
@@ -31,8 +34,8 @@ describe('AdminModToolScannerPageComponent', () => {
     saveDisabledTeamShortNames: jasmine.createSpy('saveDisabledTeamShortNames'),
     loadScanState: jasmine.createSpy('loadScanState').and.returnValue({
       cards: [],
-      translatorHashes: {},
       translatorLogs: {},
+      acknowledgedVersions: {},
       hiddenKeys: [],
       openedKeys: [],
       completedKeys: [],
@@ -68,7 +71,6 @@ describe('AdminModToolScannerPageComponent', () => {
             ])
           }
         },
-        { provide: SystemRepository, useValue: { watchAll: () => of([{ id: 's1', shortName: 'SNES', name: 'Super Nintendo' }]) } },
         { provide: PatchRepository, useValue: mockPatchRepo },
         { provide: StatusMessageService, useValue: mockStatus }
       ]
@@ -83,9 +85,13 @@ describe('AdminModToolScannerPageComponent', () => {
     expect(component).toBeTruthy();
   });
 
-  it('filters translators to only supported profiles', () => {
-    const supported = (component as unknown as { modToolTranslators: () => Array<{ shortName: string }> }).modToolTranslators();
-    expect(supported.map((t) => t.shortName)).toEqual(['monster-plae']);
+  it('filters translators to only supported profiles and defaults to the first one', () => {
+    const internals = component as unknown as {
+      modToolTranslators: () => Array<{ id: string; shortName: string }>;
+      selectedTranslatorId: () => string;
+    };
+    expect(internals.modToolTranslators().map((t) => t.shortName)).toEqual(['monster-plae']);
+    expect(internals.selectedTranslatorId()).toBe('t1');
   });
 
   it('calls quickUpdateVersion without edge sync on quickUpdate', async () => {
@@ -110,5 +116,137 @@ describe('AdminModToolScannerPageComponent', () => {
       true
     );
     expect(mockStatus.show).toHaveBeenCalledWith('อัปเดตเวอร์ชันสำเร็จ', 'success');
+  });
+
+  it('clears previous cards before starting a new scan while keeping acknowledgedVersions/completed and focuses actionable tab', async () => {
+    const internals = component as unknown as {
+      cards: { set: (v: unknown[]) => void; (): unknown[] };
+      activeTab: { set: (v: string) => void; (): string };
+      acknowledgedVersions: { set: (v: Record<string, { version: string; updatedAt: number }>) => void; (): Record<string, { version: string; updatedAt: number }> };
+      completedKeys: { set: (v: string[]) => void; (): string[] };
+      startScan: () => Promise<void>;
+    };
+
+    internals.cards.set([{ key: 'old:1', kind: 'new', translatorId: 't_old', gameTitle: 'Old Game' }]);
+    internals.activeTab.set('uptodate');
+    internals.acknowledgedVersions.set({ 't1:oldgame': { version: '1.0', updatedAt: 10 } });
+    internals.completedKeys.set(['new:t1:done']);
+
+    mockScanner.scanTranslatorModTool.and.resolveTo({
+      unchanged: false,
+      hash: '',
+      finalUrl: 'https://monster-plae.pages.dev/',
+      model: 'direct-json',
+      games: []
+    });
+
+    await internals.startScan();
+
+    expect(internals.cards()).toEqual([]);
+    expect(internals.activeTab()).toBe('actionable');
+    expect(internals.acknowledgedVersions()).toEqual({ 't1:oldgame': { version: '1.0', updatedAt: 10 } });
+    expect(internals.completedKeys()).toEqual(['new:t1:done']);
+  });
+
+  it('splits version line and description and clears description only on clearCardDescription', () => {
+    const internals = component as unknown as {
+      cards: { set: (v: unknown[]) => void; (): Array<{ key: string; editablePatchVersion?: string }> };
+      getCardVersionLine: (c: unknown) => string;
+      getCardDescription: (c: unknown) => string;
+      onEditableVersionLineInput: (key: string, val: string) => void;
+      onEditableDescriptionInput: (key: string, val: string) => void;
+      clearCardDescription: (key: string) => void;
+    };
+
+    const card = {
+      key: 'new:t1:7thdragon',
+      kind: 'new',
+      translatorId: 't1',
+      translatorName: 'Happy2You.net',
+      translatorShortName: 'happy2you.net',
+      gameTitle: '7th Dragon',
+      system: 'NDS',
+      patchVersion: 'v1.0\n- แปลเนื้อเรื่อง',
+      editablePatchVersion: 'v1.0\n- แปลเนื้อเรื่อง',
+      coverUrl: ''
+    };
+    internals.cards.set([card]);
+
+    expect(internals.getCardVersionLine(card)).toBe('v1.0');
+    expect(internals.getCardDescription(card)).toBe('- แปลเนื้อเรื่อง');
+
+    internals.onEditableVersionLineInput(card.key, 'v1.1');
+    expect(internals.cards()[0].editablePatchVersion).toBe('v1.1\n- แปลเนื้อเรื่อง');
+
+    internals.onEditableDescriptionInput(card.key, '- แก้บั๊ก\n- แปลเมนู');
+    expect(internals.cards()[0].editablePatchVersion).toBe('v1.1\n- แก้บั๊ก\n- แปลเมนู');
+
+    internals.clearCardDescription(card.key);
+    expect(internals.cards()[0].editablePatchVersion).toBe('v1.1');
+  });
+
+  it('supports new/update/uptodate tabs, markCardUpToDate, unmarkCardUpToDate, and markAllTabUpToDate', () => {
+    const internals = component as unknown as {
+      cards: { set: (v: unknown[]) => void };
+      activeTab: { set: (v: string) => void };
+      counts: () => { actionable: number; new: number; update: number; uptodate: number; all: number };
+      filteredCards: () => Array<{ key: string }>;
+      markCardUpToDate: (c: unknown) => void;
+      unmarkCardUpToDate: (c: unknown) => void;
+      markAllTabUpToDate: () => void;
+    };
+
+    const newCard = {
+      key: 'new:t1:gamea',
+      kind: 'new',
+      translatorId: 't1',
+      translatorName: 'Team',
+      translatorShortName: 'team',
+      gameTitle: 'Game A',
+      system: 'NDS',
+      patchVersion: 'v1.0',
+      coverUrl: ''
+    };
+    const updateCard = {
+      key: 'update:p2',
+      kind: 'update',
+      translatorId: 't1',
+      translatorName: 'Team',
+      translatorShortName: 'team',
+      gameTitle: 'Game B',
+      system: 'PSX',
+      patchVersion: 'v1.2',
+      coverUrl: ''
+    };
+    const existingCard = {
+      key: 'existing:p3',
+      kind: 'existing',
+      translatorId: 't1',
+      translatorName: 'Team',
+      translatorShortName: 'team',
+      gameTitle: 'Game C',
+      system: 'GBA',
+      patchVersion: 'v1.0',
+      coverUrl: ''
+    };
+
+    internals.cards.set([newCard, updateCard, existingCard]);
+    expect(internals.counts()).toEqual({ actionable: 2, new: 1, update: 1, uptodate: 1, all: 3 });
+
+    internals.activeTab.set('new');
+    expect(internals.filteredCards().map((c) => c.key)).toEqual(['new:t1:gamea']);
+
+    internals.markCardUpToDate(newCard);
+    expect(internals.counts()).toEqual({ actionable: 1, new: 0, update: 1, uptodate: 2, all: 3 });
+
+    internals.activeTab.set('uptodate');
+    expect(internals.filteredCards().map((c) => c.key)).toEqual(['new:t1:gamea', 'existing:p3']);
+
+    internals.unmarkCardUpToDate(newCard);
+    expect(internals.counts()).toEqual({ actionable: 2, new: 1, update: 1, uptodate: 1, all: 3 });
+
+    internals.activeTab.set('actionable');
+    internals.markAllTabUpToDate();
+    expect(internals.counts()).toEqual({ actionable: 0, new: 0, update: 0, uptodate: 3, all: 3 });
   });
 });

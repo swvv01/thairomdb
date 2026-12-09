@@ -1670,6 +1670,21 @@ describe('AdminPatchPageComponent - Quick Tags', () => {
     expect(val).toBe(expectedDate);
   });
 
+  it('sets updateDate to yesterday 23:59 when setUpdateDateYesterday is called', () => {
+    comp.form.controls.updateDate.setValue('');
+    comp.setUpdateDateYesterday();
+
+    const val = comp.form.controls.updateDate.value;
+    expect(val).toBeTruthy();
+    expect(val.endsWith('T23:59')).toBeTrue();
+
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const expectedDate = `${yesterday.getFullYear()}-${pad(yesterday.getMonth() + 1)}-${pad(yesterday.getDate())}T23:59`;
+    expect(val).toBe(expectedDate);
+  });
+
   it('creates quick translator and triggers edge sync feedback', async () => {
     const translatorRepo = TestBed.inject(TranslatorRepository) as any;
     const statusMsg = TestBed.inject(StatusMessageService) as any;

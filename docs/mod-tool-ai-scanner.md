@@ -1,29 +1,32 @@
-# คู่มือการตั้งค่าและใช้งาน AI Mod Tool Scanner (`/admin/mod-tool-scanner`)
+# คู่มือการตั้งค่าและใช้งาน Mod Tool Scanner (`/scanner`)
 
-เอกสารนี้สรุปสถาปัตยกรรม การตั้งค่า Cloudflare Worker + Gemini API และวิธีเพิ่ม/ปรับแต่ง Config ของทีมแปลแต่ละทีมในระบบ **AI Mod Tool Scanner**
+เอกสารนี้สรุปสถาปัตยกรรม การตั้งค่า Cloudflare Worker (`r2-worker`) และวิธีเพิ่ม/ปรับแต่ง Config ของทีมแปลแต่ละทีมในระบบ **Mod Tool Scanner** (`/scanner`, โหมด Direct JSON ไม่ใช้ AI) รวมถึงการตั้งค่า Gemini API ที่ยังใช้ในหน้า `/add` (วิเคราะห์โพสต์ Facebook)
 
 ---
 
 ## 1. ภาพรวมสถาปัตยกรรม
 
 ```text
-[หน้า Admin /admin/mod-tool-scanner]
-   ├── POST /api/admin/scan-mod-tool   ──▶ [r2-worker] ──▶ ดึงเว็บ Mod Tool / JSON
-   │                                           │           └── ย่อ & เรียงข้อมูล + คำนวณ SHA-256 Hash
-   │                                           └── ส่ง Prompt ให้ Google Gemini API
-   ├── POST /api/admin/gemini-models   ──▶ [r2-worker] ──▶ ดึงรายชื่อโมเดลจากคีย์ที่ใช้
+[หน้า Admin /scanner] (สแกนทีละทีม, Direct JSON เท่านั้น)
+   ├── POST /api/admin/scan-mod-tool   ──▶ [r2-worker] ──▶ ดึง JSON / JS / MJS ของเว็บทีมแปล
+   │                                                       └── กรอง (filterEquals/filterNotEquals) + เรียง (sortBy) + ตัด maxGames
    ├── POST /api/admin/proxy-image     ──▶ [r2-worker] ──▶ ดึงรูปปกหลีกเลี่ยง CORS
-   └── กดปุ่ม Add / อัปเดตเลย
-         ├── Add: เปิดแท็บใหม่ #/add?prefill=<token> (เติมทีม, เกม, เครื่อง, เวอร์ชัน, ปก)
-         └── อัปเดตเลย: อัปเดต patchVersion, updateDate, haveUpdateFlag ลง Firebase RTDB (ไม่ Sync Edge อัตโนมัติ)
+   └── กดปุ่ม Add / อัปเดตเลย / Up-to-date
+         ├── Add: เปิดแท็บใหม่ #/add?prefill=<token> (เติมทีม, เกม, เครื่อง, เวอร์ชัน, ปก, patchTool, updateDate)
+         ├── อัปเดตเลย: อัปเดต patchVersion, updateDate, haveUpdateFlag ลง Firebase RTDB (ไม่ Sync Edge อัตโนมัติ)
+         └── Up-to-date / Up-to-date ทั้งหมด: บันทึกเวอร์ชันล่าสุดลง localStorage (สูงสุด 200 รายการ)
+
+[หน้า Admin /add] (ตัวช่วยวิเคราะห์โพสต์ Facebook)
+   ├── POST /api/admin/gemini-models   ──▶ [r2-worker] ──▶ ดึงรายชื่อโมเดลจากคีย์ที่ใช้
+   └── POST /api/admin/parse-fb-post   ──▶ [r2-worker] ──▶ วิเคราะห์ชื่อเกมและเครื่องเกมด้วย Gemini AI
 ```
 
-- **ไม่เสียค่าใช้จ่ายเพิ่มเติม:** ใช้ Cloudflare Workers Free Tier + Google Gemini API Free Tier
-- **ไม่แก้ Schema ของ Firebase:** ข้อมูลสแกน, Hash หน้าเว็บ, รายการที่ซ่อน, และ API Key ที่กรอกเองเก็บใน `localStorage` ของเบราว์เซอร์
+- **ไม่เสียค่าใช้จ่ายเพิ่มเติม:** ใช้ Cloudflare Workers Free Tier (หน้า `/scanner` ไม่เรียก Gemini AI และไม่เสียโควต้า AI)
+- **ไม่แก้ Schema ของ Firebase:** ข้อมูลสแกน, รายการที่เปิด/เสร็จสิ้น และประวัติ **Up-to-date** เก็บใน `localStorage` ของเบราว์เซอร์
 
 ---
 
-## 2. การตั้งค่า Gemini API Key และ Deploy Worker
+## 2. การตั้งค่า Gemini API Key (สำหรับหน้า `/add`) และ Deploy Worker
 
 ### 2.1 ตั้งค่าคีย์หลักใน Cloudflare Worker (ทำครั้งเดียว)
 1. สร้าง API Key ฟรีจาก Google AI Studio
@@ -37,16 +40,16 @@
    .\_deploy_worker.bat
    ```
 
-### 2.2 การใส่ API Key และเลือกโมเดลบนหน้าเว็บ
-- **Gemini API Key (ช่องในหน้าเว็บ):** เว้นว่างไว้เพื่อใช้ `GEMINI_API_KEY` จาก Worker Secret หรือกรอกคีย์สำรองเอง (ส่งผ่าน Header `X-Gemini-Api-Key` และเก็บใน `localStorage`) กรณีโควต้าหลักเต็ม (`429`)
+### 2.2 การใส่ API Key และเลือกโมเดลในหน้า `/add`
+- **Gemini API Key:** เว้นว่างไว้เพื่อใช้ `GEMINI_API_KEY` จาก Worker Secret หรือกรอกคีย์สำรองเอง (ส่งผ่าน Header `X-Gemini-Api-Key` และเก็บใน `localStorage`) กรณีโควต้าหลักเต็ม (`429`)
   - *หมายเหตุ:* โควต้าฟรีของ Google AI Studio คิด **ต่อ Project** (หากสร้างคีย์สำรองควรสร้างจากคนละ Project)
-- **โมเดล Gemini:** ค่าเริ่มต้นคือ `gemini-3.8-flash` (สลับเป็น `gemini-3.6-flash` หรือ `gemini-3.5-flash-lite` หรือกด **ดึงรายชื่อโมเดล** เพื่อโหลดโมเดลที่คีย์นั้นรองรับได้)
+- **โมเดล Gemini:** ค่าเริ่มต้นคือ `gemini-3.8-flash` (สลับเป็น `gemini-3.6-flash` หรือ `gemini-3.5-flash-lite` หรือดึงรายชื่อโมเดลที่คีย์นั้นรองรับได้)
 
 ---
 
 ## 3. Config ของแต่ละทีมแปล (`SUPPORTED_MOD_TOOL_PROFILES`)
 
-รายชื่อทีมแปลที่เปิดให้สแกนในหน้า `/admin/mod-tool-scanner` ถูกกำหนดแบบ Hardcode ใน `SUPPORTED_MOD_TOOL_PROFILES` ที่ไฟล์ [mod-tool-scanner.service.ts](file:///d:/me/rom_collector/web/src/app/services/mod-tool-scanner.service.ts#L20-L41)
+รายชื่อทีมแปลที่เปิดให้สแกนในหน้า `/scanner` ถูกกำหนดแบบ Hardcode ใน `SUPPORTED_MOD_TOOL_PROFILES` ที่ไฟล์ [mod-tool-scanner.service.ts](file:///d:/me/rom_collector/web/src/app/services/mod-tool-scanner.service.ts#L20-L41)
 
 ### 3.1 โครงสร้าง `ModToolTranslatorProfile`
 
@@ -60,12 +63,27 @@
 | `sortBy` | `string` | ไม่ | ชื่อฟิลด์ใน JSON สำหรับเรียงลำดับรายการก่อนตัด `maxGames` (รองรับวันที่, ตัวเลข, ข้อความ) |
 | `sortDirection` | `'asc' \| 'desc'` | ไม่ | ทิศทางการเรียงลำดับ (ค่าเริ่มต้น `'desc'`) |
 | `includeFields` | `string[]` | ไม่ | รายชื่อฟิลด์ใน JSON ที่ต้องการเก็บไว้เท่านั้น (ตัดฟิลด์อื่นออกทั้งหมด) |
+| `directJson` | `boolean` | ไม่ | `true` = ดึงและแปลง JSON ตรงในโค้ดโดยไม่เรียก Gemini AI |
+| `platformMap` | `Record<string, string>` | ไม่ | ตารางแปลงชื่อเครื่องเกม (key: ตัวพิมพ์เล็ก, value: `shortName` ใน DB) สำหรับโหมด `directJson` |
+| `patchToolUrlTemplate` | `string` | ไม่ | เทมเพลตลิงก์ Patch Tool เฉพาะเกม รองรับ `{id}` และ `{slug}` (เช่น `https://www.nonplae.com/?game={slug}`) |
+| `stripTitlePlatformSuffix` | `boolean` | ไม่ | `true` = ตัดวงเล็บเครื่องเกมและแท็กเวอร์ชันท้ายชื่อเกมออก (เช่น `"Game (GBA) V1.2"` -> `"Game"`) |
+| `stripTitleThaiSubtitle` | `boolean` | ไม่ | `true` = ตัดคำอธิบายภาษาไทยหลัง `" — "` ท้ายชื่อเกมออก (เช่น `"Game — ชื่อไทย"` -> `"Game"`) |
+| `extractVersionOnly` | `boolean` | ไม่ | `true` = แยกเฉพาะเลขเวอร์ชัน `vX.Y.Z` จากฟิลด์ `version` (เช่น `"ภาษาไทย v1.1"` -> `"v1.1"`) |
+| `coverUrlReplace` | `{ from: string; to: string }` | ไม่ | แทนที่ prefix URL ของรูปปกจากโดเมนเก่าเป็นโดเมนใหม่ |
+| `filterEquals` | `Record<string, string \| boolean>` | ไม่ | กรองรายการใน Worker ก่อนเรียงและตัด `maxGames` (เช่น `{ status: 'published' }`) |
+| `filterNotEquals` | `Record<string, string \| boolean>` | ไม่ | ตัดรายการที่ตรงกับเงื่อนไขออกใน Worker ก่อนเรียงและตัด `maxGames` (เช่น `{ platform: 'switch' }`) |
+| `descriptionMarkers` | `string[]` | ไม่ | ตัดเอาเฉพาะรายละเอียดแพตช์ที่อยู่หลังหัวข้อแรกที่พบใน `description` (เช่น `['รายละเอียดการแปล', 'Note :']`) |
+| `stripNoteVersionPrefix` | `boolean` | ไม่ | `true` = ตัดคำนำหน้าเวอร์ชันใน `note` เช่น `"อัปเดตแพตช์ v1.0.4:"` หรือ `"เพิ่มเข้าคลังม็อดภาษาไทย v1.0.0"` |
 
 ### 3.2 Config ปัจจุบันของทีมแปลที่เปิดใช้งานแล้ว
 
 | ทีมแปล (`shortName`) | `scanUrl` | `sortBy` / `sortDirection` | ค่า Override อื่นๆ | หมายเหตุ |
 |---|---|---|---|---|
-| `monster-plae` | `https://monster-plae.pages.dev/api/catalog` | `updatedAt` / `desc` | `includeFields: ['game', 'platform', 'updatedAt']` | ยิงตรงเข้า `/api/catalog` แตก `rows[].entry`, ข้าม `hidden: true`, เรียงตาม `updatedAt` ล่าสุดแล้วตัดเหลือเฉพาะ 3 ฟิลด์สำหรับ 10 เกมแรก |
+| `monster-plae` | `https://monster-plae.pages.dev/api/catalog` | `updatedAt` / `desc` | `directJson: true`, `platformMap: MONSTER_PLAE_PLATFORM_MAP` | ดึงตรงจาก `/api/catalog` ไม่ผ่าน AI, แปลงเครื่องเกม, แกะเลขเวอร์ชันขึ้นบรรทัดแรก, และแปลงรูป `./api/...` เป็น URL เต็ม |
+| `nonplae` | `https://www.nonplae.com/api/patch-games` | `patchUpdatedAt` / `desc` | `directJson: true`, `stripTitlePlatformSuffix: true`, `platformMap: NONPLAE_PLATFORM_MAP` | ดึงตรงจาก `/api/patch-games` ไม่ผ่าน AI, ตัดวงเล็บเครื่องเกมท้ายชื่อ, ใช้ `v` + `versionTag` + `description` (คง `\n`), แปลง `Movie` -> `PSP`, `PC - UNREAL ENGINE` -> `PORT`, และผูก `patchTool` ด้วย `{slug}` |
+| `happy2you.net` | `https://happy2you.net/api/games` | `updated_at` / `desc` | `directJson: true`, `filterEquals: { status: 'published' }`, `descriptionMarkers: ['รายละเอียดการแปล', 'Note :']` | ดึงตรงจาก `/api/games`, กรองเฉพาะ `status === 'published'`, ใช้ `v` + `current_version` + เนื้อหาหลังหัวข้อรายละเอียดแพตช์, แปลง `PS` -> `PSX`, `NES` -> `FC`, `WII` -> `Wii`, และผูก `patchTool` ด้วย `{slug}` |
+| `TaLubGameThai` | `https://talub-game-thai.pages.dev/catalog-index.js` | `effectiveUpdatedAt` / `desc` | `directJson: true`, `filterNotEquals: { platform: 'switch' }`, `stripNoteVersionPrefix: true`, `platformMap: TALUBGAMETHAI_PLATFORM_MAP` | ดึง `GAME_CATALOG` จับคู่ `note` จาก `GAME_UPDATES` ตาม `slug`, ข้ามเครื่อง `switch`, ตัดคำนำหน้าเวอร์ชันใน `note`, แปลง `snes` -> `SFC`, `ps1` -> `PSX`, และผูก `patchTool` เป็น `game.html?game={slug}` |
+| `PlaeGameKao` | `https://thai-patch-library.windswitchnsp.chatgpt.site/plaegamekao/catalog.mjs` | `date` / `desc` | `directJson: true`, `stripTitleThaiSubtitle: true`, `extractVersionOnly: true`, `coverUrlReplace` | ดึงจาก `export default [...]`, ตัดชื่อไทยหลัง `—`, แยกเฉพาะ `vX.Y.Z`, ไม่ส่ง `patchTool`, แปลง `"Nintendo DSi / 3DS"` -> `NDS`, และแทนที่รูปปกจาก GitHub เดิมเป็น `/library/` |
 
 ตัวอย่างโค้ดใน [mod-tool-scanner.service.ts](file:///d:/me/rom_collector/web/src/app/services/mod-tool-scanner.service.ts):
 
@@ -76,7 +94,33 @@ export const SUPPORTED_MOD_TOOL_PROFILES: readonly ModToolTranslatorProfile[] = 
     scanUrl: 'https://monster-plae.pages.dev/api/catalog',
     sortBy: 'updatedAt',
     sortDirection: 'desc',
-    includeFields: ['game', 'platform', 'updatedAt']
+    includeFields: ['id', 'game', 'name', 'description', 'platform', 'image', 'updatedAt'],
+    directJson: true,
+    platformMap: MONSTER_PLAE_PLATFORM_MAP,
+    patchToolUrlTemplate: 'https://monster-plae.pages.dev/?game={id}'
+  },
+  {
+    shortName: 'nonplae',
+    scanUrl: 'https://www.nonplae.com/api/patch-games',
+    sortBy: 'patchUpdatedAt',
+    sortDirection: 'desc',
+    includeFields: ['slug', 'title', 'versionTag', 'description', 'platformTag', 'coverImageUrl', 'patchUpdatedAt'],
+    directJson: true,
+    stripTitlePlatformSuffix: true,
+    platformMap: NONPLAE_PLATFORM_MAP,
+    patchToolUrlTemplate: 'https://www.nonplae.com/?game={slug}'
+  },
+  {
+    shortName: 'happy2you.net',
+    scanUrl: 'https://happy2you.net/api/games',
+    filterEquals: { status: 'published' },
+    sortBy: 'updated_at',
+    sortDirection: 'desc',
+    includeFields: ['slug', 'title', 'current_version', 'description', 'platform', 'cover', 'updated_at'],
+    directJson: true,
+    platformMap: HAPPY2YOU_PLATFORM_MAP,
+    patchToolUrlTemplate: 'https://happy2you.net/games/{slug}',
+    descriptionMarkers: ['รายละเอียดการแปล', 'Note :']
   }
 ];
 ```
@@ -85,27 +129,37 @@ export const SUPPORTED_MOD_TOOL_PROFILES: readonly ModToolTranslatorProfile[] = 
 
 ## 4. ขั้นตอนเพิ่มทีมแปลใหม่เข้าสู่ระบบสแกน
 
-1. ตรวจสอบลิงก์ Mod Tool ของทีมแปลในเมนู **จัดการทีมแปล** (`/admin/translators`) ว่ามีค่า `modTool` หรือหา URL ของ API/JSON จริงที่เว็บนั้นเรียกใช้ (เช่น `/api/catalog` หรือ `games.json`)
+1. ตรวจสอบ URL ของ API/JSON จริงที่เว็บของทีมแปลเรียกใช้ (เช่น `/api/catalog`, `/api/patch-games`, `/api/games`)
 2. เพิ่มออบเจ็กต์ใหม่เข้าไปใน `SUPPORTED_MOD_TOOL_PROFILES` ใน [mod-tool-scanner.service.ts](file:///d:/me/rom_collector/web/src/app/services/mod-tool-scanner.service.ts):
-   - หากเว็บใช้ API/JSON แยกและไม่ได้เรียงเกมใหม่ไว้บนสุด ให้ระบุ `scanUrl` พร้อม `sortBy` + `sortDirection: 'desc'` (เช่น `updatedAt` หรือ `newUntil`) เพื่อคัดเฉพาะเกมล่าสุดก่อนตัด `maxGames`
-   - ระบุ `includeFields` เฉพาะฟิลด์ที่จำเป็น (เช่น `['game', 'platform', 'updatedAt']`) เพื่อลด Token ให้สั้นที่สุด
-3. เปิดหน้า `/admin/mod-tool-scanner` เลือกทีมนั้นจากช่อง **ทีมแปลเป้าหมาย** ติ๊ก **บังคับสแกนใหม่** แล้วกด **เริ่มสแกน**
-4. กด **ดู Prompt** ในประวัติการสแกนรายทีม เพื่อตรวจสอบว่าเนื้อหาที่ส่งไปให้ AI ครบถ้วนและประหยัด Token ตามต้องการ (หากยังไม่ตรง ให้ปรับ `scanUrl`, `maxContentChars`, `maxGames`, `sortBy`, หรือ `includeFields` ในโปรไฟล์ของทีมนั้น)
+   - กำหนด `scanUrl` ชี้ไปยัง JSON API พร้อม `directJson: true`
+   - หากมีรายการร่าง (`draft`) ให้ระบุ `filterEquals` (เช่น `{ status: 'published' }`) เพื่อกรองก่อนเรียงและตัด `maxGames`
+   - ระบุ `sortBy` + `sortDirection: 'desc'` (เช่น `updatedAt`, `patchUpdatedAt`, `updated_at`)
+   - ระบุ `includeFields` เฉพาะฟิลด์ที่จำเป็น พร้อม `platformMap` และ `patchToolUrlTemplate` (`{id}` หรือ `{slug}`)
+   - หากชื่อเกมมีวงเล็บเครื่องเกมต่อท้ายให้ตั้ง `stripTitlePlatformSuffix: true` และหากต้องตัดเฉพาะรายละเอียดแพตช์หลังหัวข้อ ให้ระบุ `descriptionMarkers`
+3. เปิดหน้า `/scanner` เลือกทีมนั้นจากช่อง **ทีมแปลเป้าหมาย** (สแกนได้ทีละทีม) แล้วกด **เริ่มสแกน**
 
 ---
 
 ## 5. เงื่อนไขการทำงานและข้อควรรู้
 
-- **การเทียบชื่อเกมที่มีตัวอักษร Latin Accent (เช่น `Pokémon`):** หน้า `/add` มีการแปลง `é` เป็น `e` ก่อนบันทึกลง DB ดังนั้น `normalizeGameTitleKey()` จะตัด Latin Combining Diacritical Marks (`\u0300-\u036f`) ออกด้วย `.normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC')` เพื่อเทียบชื่อให้ตรงกันโดยไม่กระทบสระ/วรรณยุกต์ภาษาไทย
-- **การตรวจจับเกมอัปเดตเวอร์ชัน:** ระบบเทียบเฉพาะบรรทัดแรกของ `patchVersion` (ตัด `v` / `V` / `Ver.` / ช่องว่างออก) และจะขึ้นการ์ดอัปเดตเฉพาะเมื่อ **ทั้งใน DB และเว็บ Mod Tool มีเลขเวอร์ชันไม่ตรงกัน**
-- **รูปแบบ `patchVersion` ที่ AI สร้าง:** บรรทัดแรกเป็นเลขเวอร์ชันสั้นๆ เท่านั้น (เพื่อให้การ์ดหน้าแรกตัดแสดงได้ถูกต้อง) และบรรทัดถัดมาเป็นรายการสรุปภาษาไทยขึ้นต้นด้วย `- ` (ห้ามใช้ `·`)
+- **โหมด `directJson` (ไม่ใช้ Gemini AI):** หน้า `/scanner` ทำงานแบบ Direct ทั้งหมด โดย Worker รองรับ JSON API, ไฟล์ `.js` (`window.GAME_CATALOG` + `window.GAME_UPDATES`) และ `.mjs` (`export default [...]`) ด้วย `extractBalancedJsonArray()` + `JSON.parse()` (ไม่ใช้ `eval`) พร้อมกรอง/เรียง/คัดฟิลด์และคง `\n` ไว้ให้ฝั่งเว็บแปลงโดยตรง
+- **ตัวเลือกจำนวนเกม, แสดงวันที่บนการ์ด และโฟกัสแท็บหลังสแกน:** ช่องจำนวนเกมสูงสุดต่อเว็บมีตัวเลือก `5`, `10` (ค่าเริ่มต้น), `20`, `ทั้งหมด (0)`; บนการ์ดแสดง `อัปเดตเมื่อ: yyyy-MM-dd HH:mm` (Local Time); และหลังสแกนเสร็จ (ไม่มี error/abort) จะสลับกลับมาที่แท็บ **ใหม่ + อัปเดต** เสมอ (นำส่วน `ประวัติการสแกนรายทีม` ออกแล้ว)
+- **Update Date Mode (`/scanner`) และปุ่ม `เมื่อวาน` (`/add`):**
+  - Dropdown **Update Date** ใช้ร่วมกันทั้งปุ่ม `Add` และ `อัปเดตเลย` (`source` = ตามวันที่อัปเดตของเว็บ/fallback ปัจจุบัน, `now` = ปัจจุบัน, `yesterday` = เมื่อวาน `23:59`, `tomorrow` = พรุ่งนี้ `00:00`)
+  - หน้า `/add` มีปุ่มลัดสำหรับ `#update-date-input` เรียงเป็น `ตอนนี้` | `พรุ่งนี้` (`00:00`) | `เมื่อวาน` (`23:59`)
+- **การตัดข้อความหลังหัวข้อ (`extractDescriptionAfterMarkers`):** ห้ามใส่ `-` ใน regex ตัดคำนำหน้าหลังหัวข้อ (ใช้ `^[\s:：]+`) เพื่อไม่ให้เครื่องหมาย `- ` ของ bullet แรกหายไป
+- **แยกช่อง Version และ Description บนการ์ด:** การ์ดทุกทีมแปลแยกเป็นช่อง `Version` (`<input>`) และ `รายละเอียดแพตช์` (`<textarea>`) พร้อมปุ่ม **ล้างรายละเอียด** แล้วรวมเป็น `version\ndescription` (หรือเฉพาะ `version` หากล้างรายละเอียด) ตอนกด `Add` หรือ `อัปเดตเลย`
+- **แท็บและการติดตาม Up-to-date:** แสดง 5 แท็บ (`ใหม่ + อัปเดต` -> `ใหม่` -> `อัปเดต` -> `Up-to-date` -> `ทั้งหมด`) พร้อมปุ่ม **Up-to-date ทั้งหมด** โดยจำประวัติ Up-to-date สูงสุด 200 รายการล่าสุด; หากเว็บอัปเดตเวอร์ชันใหม่ เกมนั้นจะเด้งกลับมาที่แท็บ **อัปเดต** อัตโนมัติ
+- **การเทียบชื่อเกมแบบตัดอักขระพิเศษ (`normalizeGameTitleKey`):** นอกจากตัด Latin diacritics (`\u0300-\u036f`) แล้ว ระบบตัดอักขระพิเศษและช่องว่างด้วย `/[^\p{L}\p{M}\p{N}]+/gu` (คง `\p{M}` ไว้เพื่อไม่ให้สระบน/ล่างและวรรณยุกต์ภาษาไทยหาย)
+- **การโหลดรูปปกในแท็บ `/add?prefill=...` ที่เปิดใหม่:** ต้องรอ `await auth.authStateReady()` ก่อนดึง ID Token (ป้องกัน `currentUser` เป็น `null` ช่วงกู้เซสชันแท็บใหม่) และพัก `Blob` ไว้โหลดใน `ngAfterViewInit()` หาก `@ViewChild(CoverInputComponent)` ยังไม่พร้อม
+- **การตรวจจับเกมอัปเดตเวอร์ชัน:** ระบบเทียบเฉพาะบรรทัดแรกของ `patchVersion` (ตัด `v` / `V` / `Ver.` / ช่องว่างออก) และจะขึ้นการ์ดอัปเดตเฉพาะเมื่อเลขเวอร์ชันไม่ตรงกับ DB (หรือเปลี่ยนจากเวอร์ชันที่เคยกด Up-to-date ไว้)
 - **การซิงค์ Edge Cache:** ปุ่ม **อัปเดตเลย** และหน้า `/add` จะบันทึกเข้า Firebase RTDB เท่านั้น เมื่อเพิ่มหรืออัปเดตเสร็จทั้งหมดแล้ว ให้กด **ซิงค์ข้อมูล Edge** ในเมนู Sidebar ด้วยตนเอง
 - **การเก็บค่าใน `localStorage`:**
-  - `thairomdb_mod_scanner_api_key`: API Key ที่กรอกเอง
-  - `thairomdb_mod_scanner_model` / `thairomdb_mod_scanner_models`: โมเดลที่เลือกและรายการที่ดึงมา
-  - `thairomdb_mod_scanner_max_chars` / `thairomdb_mod_scanner_max_games`: ขนาดเนื้อหาและจำนวนเกมสูงสุด
-  - `thairomdb_mod_scanner_disabled_teams`: รายชื่อทีมที่กดปิดชั่วคราวด้วย Checkbox
-  - `thairomdb_mod_scanner_state`: ผลสแกน, Hash หน้าเว็บล่าสุด, รายการที่ซ่อน/เปิด/เสร็จสิ้น (หากเปลี่ยนเครื่องสแกน รอบแรกจะเรียก AI ใหม่เพราะยังไม่มี Hash บนเครื่องใหม่)
+  - `thairomdb_mod_scanner_selected_translator`: ทีมแปลล่าสุดที่เลือกในหน้า `/scanner`
+  - `thairomdb_mod_scanner_max_games`: จำนวนเกมสูงสุดต่อเว็บ
+  - `thairomdb_mod_scanner_update_date_mode`: โหมด Update Date (`source` | `now` | `yesterday` | `tomorrow`)
+  - `thairomdb_mod_scanner_state`: ผลสแกนล่าสุด, รายการที่เปิด/เสร็จสิ้น และประวัติ **Up-to-date** (`acknowledgedVersions` สูงสุด 200 รายการล่าสุด)
+  - `thairomdb_mod_scanner_api_key` / `thairomdb_mod_scanner_model` / `thairomdb_mod_scanner_models`: API Key และโมเดล Gemini สำหรับหน้า `/add`
 
 ---
 
@@ -113,7 +167,6 @@ export const SUPPORTED_MOD_TOOL_PROFILES: readonly ModToolTranslatorProfile[] = 
 
 | อาการ / Error | สาเหตุ | วิธีแก้ไข |
 |---|---|---|
-| `This model is currently experiencing high demand...` (`503`) | เซิร์ฟเวอร์ของโมเดลรุ่นนั้นฝั่ง Google หนาแน่นชั่วคราว | สลับโมเดลใน Dropdown (เช่น `gemini-3.6-flash` หรือ `gemini-3.5-flash-lite`) หรือรอสักครู่แล้วกด **สแกนซ้ำ** (กด **ดู Prompt** เพื่อนำ Prompt ไปใช้ต่อได้) |
-| `429 RESOURCE_EXHAUSTED` | โควต้า RPM/TPM/RPD ของ Project เต็ม | สลับโมเดล หรือใส่ API Key จาก Project อื่นในช่อง Gemini API Key แล้วกดสแกนต่อ |
-| กด **สแกนซ้ำ** แล้วขึ้น `หน้าเว็บไม่เปลี่ยนแปลง` | Hash ของเนื้อหาเว็บตรงกับครั้งก่อน | ติ๊ก **บังคับสแกนใหม่ (ไม่สน hash หน้าเว็บเดิม)** ก่อนกดสแกน |
-| ข้อมูลที่ส่งให้ AI ยังเป็น HTML เปล่าหรือยาวเกิน | เว็บโหลดข้อมูลจากไฟล์ `.json` แยกและ HTML ไม่ได้เขียนลิงก์ไว้ตรงๆ | หา URL ของไฟล์ `.json` แล้วกำหนดใน `scanUrl` ของทีมนั้นใน `SUPPORTED_MOD_TOOL_PROFILES` |
+| `ไม่พบข้อมูล JSON รายการเกมจาก URL ที่ระบุ` | URL ไม่ได้คืน JSON array/object ที่มีคีย์ `games`/`rows`/`items` หรือ `filterEquals` กรองออกหมด | ตรวจสอบ `scanUrl`, `filterEquals` และโครงสร้าง JSON ของ API นั้น |
+| ข้อมูล description ที่ดึงมาติดคำอธิบายเกมยาวๆ | เว็บใส่ข้อมูลเกมไว้ด้านบนและใส่รายละเอียดแพตช์ไว้หลังหัวข้อ | เพิ่มหัวข้อคั่นใน `descriptionMarkers` ของโปรไฟล์ทีมนั้น หรือกดปุ่ม **ล้างรายละเอียด** บนการ์ด |
+| เกมที่เคยกด Up-to-date เด้งกลับมาในแท็บอัปเดต | เว็บต้นทางอัปเดตเลขเวอร์ชันใหม่ไม่ตรงกับที่บันทึกไว้ | ตรวจสอบเวอร์ชันใหม่แล้วกด **อัปเดตเลย** / **Add** หรือกด **Up-to-date** อีกครั้ง |

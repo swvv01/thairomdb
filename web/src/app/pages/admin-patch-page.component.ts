@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, DestroyRef, ElementRef, HostListener, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
+import { AfterViewInit, ChangeDetectorRef, Component, DestroyRef, ElementRef, HostListener, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
 import { AsyncPipe } from '@angular/common';
 import { ActivatedRoute } from '@angular/router';
 import { Router } from '@angular/router';
@@ -37,7 +37,7 @@ export interface QuickNavSection {
   imports: [ReactiveFormsModule, AsyncPipe, CoverInputComponent, ConfirmDialogComponent],
   templateUrl: './admin-patch-page.component.html'
 })
-export class AdminPatchPageComponent implements OnInit {
+export class AdminPatchPageComponent implements OnInit, AfterViewInit {
   @ViewChild(CoverInputComponent) private coverInput?: CoverInputComponent;
   @ViewChild('tagInput') private tagInput?: ElementRef<HTMLInputElement>;
   @ViewChild('playTimeInput') private playTimeInput?: ElementRef<HTMLInputElement>;
@@ -118,6 +118,8 @@ export class AdminPatchPageComponent implements OnInit {
   private prefillCardKey: string | null = null;
   private pendingPrefillToken: string | null = null;
   private appliedPrefillToken: string | null = null;
+  private viewInitialized = false;
+  private pendingPrefillCoverBlob: Blob | null = null;
 
   canDeactivate(): boolean {
     if (this.skipDeactivateConfirm) return true;
@@ -244,6 +246,18 @@ export class AdminPatchPageComponent implements OnInit {
     if (typeof window !== 'undefined' && window.history) {
       window.history.pushState({ appExitGuard: true }, '', window.location.href);
       this.hasExitGuardState = true;
+    }
+  }
+
+  ngAfterViewInit(): void {
+    this.viewInitialized = true;
+    if (this.pendingPrefillCoverBlob && this.coverInput) {
+      const blob = this.pendingPrefillCoverBlob;
+      this.pendingPrefillCoverBlob = null;
+      void this.coverInput.loadFromBlob(blob).then(() => {
+        this.status.show('โหลดรูปปกสำเร็จ', 'success');
+        this.cdr.markForCheck();
+      });
     }
   }
 
@@ -848,7 +862,7 @@ export class AdminPatchPageComponent implements OnInit {
         {
           patchVersion: payload.patchVersion,
           haveUpdateFlag: payload.haveUpdateFlag !== false,
-          updateDate: this.todayInputDate()
+          updateDate: payload.updateDate ? this.toInputDate(payload.updateDate) : this.todayInputDate()
         },
         { emitEvent: false }
       );
@@ -862,9 +876,10 @@ export class AdminPatchPageComponent implements OnInit {
         gameTitle: this.normalizeGameTitle(payload.gameTitle),
         system: resolvedSystem,
         translatorId: payload.translatorId,
-        patchTool: this.resolveAutoPatchTool(selectedTranslator),
+        patchTool: payload.patchTool || this.resolveAutoPatchTool(selectedTranslator),
         patchVersion: payload.patchVersion,
-        haveUpdateFlag: payload.haveUpdateFlag === true
+        haveUpdateFlag: payload.haveUpdateFlag === true,
+        ...(payload.updateDate ? { updateDate: this.toInputDate(payload.updateDate) } : {})
       },
       { emitEvent: false }
     );
@@ -880,10 +895,16 @@ export class AdminPatchPageComponent implements OnInit {
     this.cdr.markForCheck();
 
     if (payload.coverUrl) {
+      this.status.show('กำลังโหลดรูปปก…');
       try {
         const blob = await this.modToolScanner.fetchProxiedImage(payload.coverUrl);
-        await this.coverInput?.loadFromBlob(blob);
-        this.cdr.markForCheck();
+        if (this.viewInitialized && this.coverInput) {
+          await this.coverInput.loadFromBlob(blob);
+          this.status.show('โหลดรูปปกสำเร็จ', 'success');
+          this.cdr.markForCheck();
+        } else {
+          this.pendingPrefillCoverBlob = blob;
+        }
       } catch {
         this.status.show('ไม่สามารถโหลดรูปปกอัตโนมัติได้ กรุณาเลือกรูปปกเอง', 'error');
       }
@@ -907,10 +928,16 @@ export class AdminPatchPageComponent implements OnInit {
     return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
   }
   private tomorrowInputDate(): string {
+    return this.offsetDayInputDate(1, '00:00');
+  }
+  private yesterdayInputDate(): string {
+    return this.offsetDayInputDate(-1, '23:59');
+  }
+  private offsetDayInputDate(days: number, timeStr: string): string {
     const now = new Date();
-    now.setDate(now.getDate() + 1);
+    now.setDate(now.getDate() + days);
     const pad = (value: number): string => String(value).padStart(2, '0');
-    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T00:00`;
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${timeStr}`;
   }
   private toInputDate(value: string): string {
     const timestamp = Date.parse(value);
@@ -926,6 +953,7 @@ export class AdminPatchPageComponent implements OnInit {
   }
   protected setUpdateDateNow(): void { this.form.controls.updateDate.setValue(this.todayInputDate()); }
   protected setUpdateDateTomorrow(): void { this.form.controls.updateDate.setValue(this.tomorrowInputDate()); }
+  protected setUpdateDateYesterday(): void { this.form.controls.updateDate.setValue(this.yesterdayInputDate()); }
   protected setDefaultPatchTool(): void {
     const translator = this.translatorOptions.find((item) => item.id === this.form.controls.translatorId.value);
     this.form.controls.patchTool.setValue(translator?.modTool ?? '');
