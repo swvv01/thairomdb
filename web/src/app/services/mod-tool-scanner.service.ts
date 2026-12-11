@@ -1,6 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpErrorResponse, HttpHeaders } from '@angular/common/http';
 import { Auth } from '@angular/fire/auth';
+import { Database, get, ref, update } from '@angular/fire/database';
 import { firstValueFrom, fromEvent, takeUntil } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { Patch, Translator } from '../models/patch.models';
@@ -343,6 +344,7 @@ const DISABLED_TEAMS_STORAGE_KEY = 'thairomdb_mod_scanner_disabled_teams';
 const SCAN_STATE_STORAGE_KEY = 'thairomdb_mod_scanner_state';
 const PREFILL_KEY_PREFIX = 'thairomdb_patch_prefill_';
 export const PREFILL_DONE_STORAGE_KEY = 'thairomdb_patch_prefill_done';
+const SCANNER_ACKNOWLEDGED_DB_PATH = 'scannerAcknowledged';
 
 export function normalizeVersionLine(patchVersion: string): string {
   const firstLine = String(patchVersion ?? '').trim().split(/\r?\n/)[0] ?? '';
@@ -568,8 +570,30 @@ export function normalizeGameTitleKey(title: string): string {
     .trim();
 }
 
+export function sanitizeRtdbKeySegment(segment: string): string {
+  return String(segment ?? '').trim().replace(/[.#$\[\]/]/g, '_');
+}
+
 export function buildAcknowledgedGameKey(translatorId: string, gameTitle: string): string {
-  return `${translatorId}:${normalizeGameTitleKey(gameTitle)}`;
+  return `${sanitizeRtdbKeySegment(translatorId)}:${normalizeGameTitleKey(gameTitle)}`;
+}
+
+export function sanitizeAcknowledgedVersions(raw: unknown): Record<string, AcknowledgedGameVersion> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const clean: Record<string, AcknowledgedGameVersion> = {};
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (!val || typeof val !== 'object' || Array.isArray(val)) continue;
+    const entry = val as { version?: unknown; updatedAt?: unknown };
+    if (
+      typeof entry.version === 'string' &&
+      typeof entry.updatedAt === 'number' &&
+      Number.isFinite(entry.updatedAt) &&
+      entry.updatedAt >= 0
+    ) {
+      clean[key] = { version: entry.version, updatedAt: entry.updatedAt };
+    }
+  }
+  return pruneAcknowledgedVersions(clean);
 }
 
 export function pruneAcknowledgedVersions(
@@ -717,6 +741,7 @@ export function diffScannedGames(
 export class ModToolScannerService {
   private readonly http = inject(HttpClient);
   private readonly auth = inject(Auth);
+  private readonly database = inject(Database, { optional: true });
   private readonly workerUrl = environment.r2?.workerUrl;
 
   getSavedApiKey(): string {
@@ -867,6 +892,62 @@ export class ModToolScannerService {
 
   saveScanState(state: PersistedModScanState): void {
     this.writeLocalStorage(SCAN_STATE_STORAGE_KEY, JSON.stringify(state));
+  }
+
+  async loadAcknowledgedVersions(): Promise<Record<string, AcknowledgedGameVersion>> {
+    return await this.readRemoteAcknowledged();
+  }
+
+  async saveAcknowledgedDelta(
+    currentMap: Record<string, AcknowledgedGameVersion>,
+    upserts: Record<string, AcknowledgedGameVersion>,
+    removals: readonly string[] = []
+  ): Promise<Record<string, AcknowledgedGameVersion>> {
+    const merged: Record<string, AcknowledgedGameVersion> = { ...currentMap };
+    for (const key of removals) {
+      delete merged[key];
+    }
+    for (const [key, entry] of Object.entries(upserts)) {
+      merged[key] = {
+        version: String(entry.version ?? ''),
+        updatedAt: entry.updatedAt
+      };
+    }
+
+    const pruned = pruneAcknowledgedVersions(merged);
+    const delta: Record<string, AcknowledgedGameVersion | null> = {};
+
+    for (const key of removals) {
+      if (key in currentMap && !(key in pruned)) {
+        delta[key] = null;
+      }
+    }
+    for (const key of Object.keys(currentMap)) {
+      if (!(key in pruned)) {
+        delta[key] = null;
+      }
+    }
+    for (const key of Object.keys(upserts)) {
+      if (key in pruned) {
+        delta[key] = pruned[key];
+      }
+    }
+
+    if (Object.keys(delta).length > 0) {
+      await this.patchRemoteAcknowledged(delta);
+    }
+    return pruned;
+  }
+
+  protected async readRemoteAcknowledged(): Promise<Record<string, AcknowledgedGameVersion>> {
+    if (!this.database) return {};
+    const snapshot = await get(ref(this.database, SCANNER_ACKNOWLEDGED_DB_PATH));
+    return sanitizeAcknowledgedVersions(snapshot.val());
+  }
+
+  protected async patchRemoteAcknowledged(updates: Record<string, AcknowledgedGameVersion | null>): Promise<void> {
+    if (!this.database || Object.keys(updates).length === 0) return;
+    await update(ref(this.database, SCANNER_ACKNOWLEDGED_DB_PATH), updates);
   }
 
   savePrefill(payload: PatchPrefillPayload): string {

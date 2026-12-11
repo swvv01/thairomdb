@@ -100,5 +100,39 @@ describe('FirestoreDataTransferService - playTime import/export', () => {
     const raw = createBackupJson({ playTimeFull: 'slow' });
     expect(() => service.parseBackup(raw)).toThrowError(/test-patch-1\.playTimeFull ต้องเป็นตัวเลข/);
   });
+
+  it('defaults missing scannerAcknowledged to empty array for legacy backups', () => {
+    const backup = service.parseBackup(createBackupJson());
+    expect(backup.collections.scannerAcknowledged).toEqual([]);
+  });
+
+  it('parses valid scannerAcknowledged entries including empty version', () => {
+    const parsed = JSON.parse(createBackupJson());
+    parsed.collections.scannerAcknowledged = [
+      { id: 't1:gamea', version: '1.0', updatedAt: 1700000000000 },
+      { id: 't1:gameb', version: '', updatedAt: 0 }
+    ];
+    const backup = service.parseBackup(JSON.stringify(parsed));
+    expect(backup.collections.scannerAcknowledged).toEqual([
+      { id: 't1:gamea', version: '1.0', updatedAt: 1700000000000 },
+      { id: 't1:gameb', version: '', updatedAt: 0 }
+    ]);
+  });
+
+  it('throws error when scannerAcknowledged version is not a string', () => {
+    const parsed = JSON.parse(createBackupJson());
+    parsed.collections.scannerAcknowledged = [
+      { id: 't1:gamea', version: 123, updatedAt: 1700000000000 }
+    ];
+    expect(() => service.parseBackup(JSON.stringify(parsed))).toThrowError(/t1:gamea\.version ต้องเป็นข้อความ/);
+  });
+
+  it('throws error when scannerAcknowledged updatedAt is invalid or negative', () => {
+    const parsed = JSON.parse(createBackupJson());
+    parsed.collections.scannerAcknowledged = [
+      { id: 't1:gamea', version: '1.0', updatedAt: -5 }
+    ];
+    expect(() => service.parseBackup(JSON.stringify(parsed))).toThrowError(/t1:gamea\.updatedAt ต้องเป็นตัวเลขมากกว่าหรือเท่ากับ 0/);
+  });
 });
 

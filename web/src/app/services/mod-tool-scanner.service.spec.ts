@@ -656,4 +656,84 @@ describe('ModToolScannerService', () => {
       }
     ]);
   });
+
+  it('sanitizes RTDB forbidden characters in buildAcknowledgedGameKey', () => {
+    expect(buildAcknowledgedGameKey('team.1/#$[]', 'Chrono Trigger')).toBe('team_1_____:chronotrigger');
+    expect(buildAcknowledgedGameKey('t1', '7th Dragon')).toBe('t1:7thdragon');
+  });
+
+  it('loads acknowledgedVersions from readRemoteAcknowledged', async () => {
+    const remote = { 't1:gamea': { version: '1.0', updatedAt: 1000 } };
+    const readSpy = spyOn(service as unknown as { readRemoteAcknowledged: () => Promise<typeof remote> }, 'readRemoteAcknowledged')
+      .and.resolveTo(remote);
+
+    const result = await service.loadAcknowledgedVersions();
+
+    expect(readSpy).toHaveBeenCalledTimes(1);
+    expect(result).toEqual(remote);
+  });
+
+  it('saveAcknowledgedDelta sends only changed keys, removals as null, and evicted keys beyond 200', async () => {
+    const patchSpy = spyOn(
+      service as unknown as { patchRemoteAcknowledged: (u: Record<string, unknown>) => Promise<void> },
+      'patchRemoteAcknowledged'
+    ).and.resolveTo(undefined);
+
+    const existing = {
+      't1:keep': { version: '1.0', updatedAt: 500 },
+      't1:remove': { version: '1.1', updatedAt: 600 }
+    };
+
+    const afterUpsert = await service.saveAcknowledgedDelta(
+      existing,
+      { 't1:added': { version: '2.0', updatedAt: 700 } }
+    );
+    expect(patchSpy).toHaveBeenCalledWith({
+      't1:added': { version: '2.0', updatedAt: 700 }
+    });
+    expect(afterUpsert['t1:keep']).toEqual({ version: '1.0', updatedAt: 500 });
+    expect(afterUpsert['t1:added']).toEqual({ version: '2.0', updatedAt: 700 });
+
+    patchSpy.calls.reset();
+    const afterRemove = await service.saveAcknowledgedDelta(afterUpsert, {}, ['t1:remove']);
+    expect(patchSpy).toHaveBeenCalledWith({ 't1:remove': null });
+    expect(afterRemove['t1:remove']).toBeUndefined();
+
+    // Eviction beyond MAX_ACKNOWLEDGED_GAMES (200)
+    patchSpy.calls.reset();
+    const fullMap: Record<string, { version: string; updatedAt: number }> = {};
+    for (let i = 0; i < MAX_ACKNOWLEDGED_GAMES; i++) {
+      fullMap[`t1:g${i}`] = { version: '1.0', updatedAt: i + 1 };
+    }
+    const afterEvict = await service.saveAcknowledgedDelta(
+      fullMap,
+      { 't1:newest': { version: '3.0', updatedAt: 9999 } }
+    );
+    expect(Object.keys(afterEvict).length).toBe(MAX_ACKNOWLEDGED_GAMES);
+    expect(afterEvict['t1:g0']).toBeUndefined();
+    expect(patchSpy).toHaveBeenCalledWith({
+      't1:g0': null,
+      't1:newest': { version: '3.0', updatedAt: 9999 }
+    });
+  });
+
+  it('saveAcknowledgedDelta skips patchRemoteAcknowledged when delta is empty and propagates errors', async () => {
+    const patchSpy = spyOn(
+      service as unknown as { patchRemoteAcknowledged: (u: Record<string, unknown>) => Promise<void> },
+      'patchRemoteAcknowledged'
+    ).and.resolveTo(undefined);
+
+    const unchanged = await service.saveAcknowledgedDelta(
+      { 't1:a': { version: '1.0', updatedAt: 100 } },
+      {},
+      ['t1:nonexistent']
+    );
+    expect(patchSpy).not.toHaveBeenCalled();
+    expect(unchanged).toEqual({ 't1:a': { version: '1.0', updatedAt: 100 } });
+
+    patchSpy.and.rejectWith(new Error('RTDB error'));
+    await expectAsync(
+      service.saveAcknowledgedDelta({}, { 't1:b': { version: '1.0', updatedAt: 200 } })
+    ).toBeRejectedWithError('RTDB error');
+  });
 });

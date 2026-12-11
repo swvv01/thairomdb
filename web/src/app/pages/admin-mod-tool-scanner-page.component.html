@@ -78,9 +78,21 @@
           </button>
           }
 
+          <button type="button" class="scanner-btn" (click)="forceSyncAcknowledged()"
+            [disabled]="scanning() || syncingAcknowledged() || savingAcknowledgedKey() !== null"
+            [attr.aria-busy]="syncingAcknowledged()">
+            <i class="fa-solid fa-rotate-right mr-1" [class.fa-spin]="syncingAcknowledged()" aria-hidden="true"></i>
+            {{ syncingAcknowledged() ? 'กำลังซิงค์…' : 'ซิงค์ Up-to-date' }}
+          </button>
+
           @if (lastScannedAt()) {
           <span class="text-base text-[var(--color-text-muted)]">
             สแกนล่าสุด: {{ formatDateTime(lastScannedAt()!) }}
+          </span>
+          }
+          @if (acknowledgedSyncedAt()) {
+          <span class="text-base text-[var(--color-text-muted)]">
+            ซิงค์ Up-to-date ล่าสุด: {{ formatDateTime(acknowledgedSyncedAt()!) }}
           </span>
           }
         </div>
@@ -131,7 +143,9 @@
       @if (cards().length > 0) {
       <div class="mt-4 flex flex-wrap items-center justify-between gap-2">
         @if (actionableInCurrentTabCount() > 0) {
-        <button type="button" class="scanner-btn" (click)="markAllTabUpToDate()" [disabled]="scanning()">
+        <button type="button" class="scanner-btn" (click)="markAllTabUpToDate()"
+          [disabled]="scanning() || syncingAcknowledged() || savingAcknowledgedKey() !== null"
+          [attr.aria-busy]="savingAcknowledgedKey() === '__all__'">
           <i class="fa-solid fa-check-double mr-1" aria-hidden="true"></i>Up-to-date ทั้งหมด
         </button>
         }
@@ -268,11 +282,15 @@
               </button>
 
               @if (canUnmarkUpToDate(card)) {
-              <button type="button" class="scanner-btn" (click)="unmarkCardUpToDate(card)">
+              <button type="button" class="scanner-btn" (click)="unmarkCardUpToDate(card)"
+                [disabled]="syncingAcknowledged() || savingAcknowledgedKey() !== null || updatingKey() === card.key"
+                [attr.aria-busy]="savingAcknowledgedKey() === card.key">
                 ยกเลิก
               </button>
               } @else if (!isCardUpToDate(card)) {
-              <button type="button" class="scanner-btn" (click)="markCardUpToDate(card)">
+              <button type="button" class="scanner-btn" (click)="markCardUpToDate(card)"
+                [disabled]="syncingAcknowledged() || savingAcknowledgedKey() !== null || updatingKey() === card.key"
+                [attr.aria-busy]="savingAcknowledgedKey() === card.key">
                 <i class="fa-solid fa-check mr-1" aria-hidden="true"></i>Up-to-date
               </button>
               }

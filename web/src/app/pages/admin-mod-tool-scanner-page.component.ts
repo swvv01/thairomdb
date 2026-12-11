@@ -15,7 +15,6 @@ import {
   diffScannedGames,
   mapDirectCatalogItems,
   normalizeVersionLine,
-  pruneAcknowledgedVersions,
   resolveScanUpdateDateIso
 } from '../services/mod-tool-scanner.service';
 import { StatusMessageService } from '../shared/status-message.service';
@@ -71,6 +70,9 @@ export class AdminModToolScannerPageComponent {
 
   protected readonly cards = signal<ModToolDiffCard[]>([]);
   protected readonly acknowledgedVersions = signal<Record<string, AcknowledgedGameVersion>>({});
+  protected readonly acknowledgedSyncedAt = signal<string | null>(null);
+  protected readonly syncingAcknowledged = signal(false);
+  protected readonly savingAcknowledgedKey = signal<string | null>(null);
   protected readonly openedKeys = signal<string[]>([]);
   protected readonly completedKeys = signal<string[]>([]);
   protected readonly lastScannedAt = signal<string | null>(null);
@@ -82,6 +84,7 @@ export class AdminModToolScannerPageComponent {
   private readonly previewFailed = new Set<string>();
   private readonly previewLoading = new Set<string>();
   private scanAbortController: AbortController | null = null;
+  private activeAckSyncPromise: Promise<boolean> | null = null;
 
   protected readonly selectedTranslatorLabel = computed(() => {
     const selected = this.selectedTranslator();
@@ -129,10 +132,10 @@ export class AdminModToolScannerPageComponent {
   constructor() {
     const saved = this.scanner.loadScanState();
     this.cards.set(saved.cards);
-    this.acknowledgedVersions.set(saved.acknowledgedVersions);
     this.openedKeys.set(saved.openedKeys);
     this.completedKeys.set(saved.completedKeys);
     this.lastScannedAt.set(saved.lastScannedAt);
+    void this.syncAcknowledgedVersions(false);
 
     this.translatorRepo.watchAll().pipe(takeUntilDestroyed(this.destroyRef)).subscribe((rows) => {
       this.translators.set(rows);
@@ -161,7 +164,10 @@ export class AdminModToolScannerPageComponent {
         changed = true;
       }
       if (targetCard) {
-        this.markCardUpToDate(targetCard);
+        if (changed) {
+          this.persistState();
+        }
+        void this.markCardUpToDate(targetCard, true);
       } else if (changed) {
         this.persistState();
       }
@@ -208,6 +214,41 @@ export class AdminModToolScannerPageComponent {
     this.scanner.saveUpdateDateMode(rawValue);
   }
 
+  protected async forceSyncAcknowledged(): Promise<void> {
+    if (this.scanning() || this.syncingAcknowledged() || this.savingAcknowledgedKey() !== null) return;
+    await this.syncAcknowledgedVersions(true);
+  }
+
+  private syncAcknowledgedVersions(showFeedback: boolean): Promise<boolean> {
+    if (this.activeAckSyncPromise) return this.activeAckSyncPromise;
+
+    this.syncingAcknowledged.set(true);
+    if (showFeedback) {
+      this.status.show('กำลังซิงค์รายการ Up-to-date…');
+    }
+
+    const run = (async (): Promise<boolean> => {
+      try {
+        const remote = await this.scanner.loadAcknowledgedVersions();
+        this.acknowledgedVersions.set(remote);
+        this.acknowledgedSyncedAt.set(new Date().toISOString());
+        if (showFeedback) {
+          this.status.show('ซิงค์รายการ Up-to-date สำเร็จ', 'success');
+        }
+        return true;
+      } catch (error) {
+        this.status.show(error instanceof Error ? error.message : 'ไม่สามารถซิงค์รายการ Up-to-date ได้', 'error');
+        return false;
+      } finally {
+        this.activeAckSyncPromise = null;
+        this.syncingAcknowledged.set(false);
+      }
+    })();
+
+    this.activeAckSyncPromise = run;
+    return run;
+  }
+
   protected async startScan(): Promise<void> {
     if (this.scanning()) return;
     const target = this.selectedTranslator();
@@ -235,7 +276,10 @@ export class AdminModToolScannerPageComponent {
     let scanErrorMessage: string | null = null;
 
     try {
-      const existingPatches: Patch[] = await firstValueFrom(this.patchRepo.watchAll());
+      const [existingPatches] = await Promise.all([
+        firstValueFrom(this.patchRepo.watchAll()),
+        this.syncAcknowledgedVersions(false)
+      ]);
 
       for (let i = 0; i < targets.length; i++) {
         if (controller.signal.aborted) break;
@@ -350,8 +394,16 @@ export class AdminModToolScannerPageComponent {
       if (!this.completedKeys().includes(card.key)) {
         this.completedKeys.update((keys) => [...keys, card.key]);
       }
-      this.markCardUpToDate(card);
-      this.status.show(silent ? 'อัปเดตเงียบสำเร็จ' : 'อัปเดตเวอร์ชันสำเร็จ', 'success');
+      this.persistState();
+      const ackSynced = await this.markCardUpToDate(card, true);
+      if (ackSynced) {
+        this.status.show(silent ? 'อัปเดตเงียบสำเร็จ' : 'อัปเดตเวอร์ชันสำเร็จ', 'success');
+      } else {
+        this.status.show(
+          silent ? 'อัปเดตเงียบสำเร็จ แต่ซิงค์สถานะ Up-to-date ไม่สำเร็จ' : 'อัปเดตเวอร์ชันสำเร็จ แต่ซิงค์สถานะ Up-to-date ไม่สำเร็จ',
+          'error'
+        );
+      }
     } catch (error) {
       this.status.show(error instanceof Error ? error.message : 'ไม่สามารถอัปเดตเวอร์ชันได้', 'error');
     } finally {
@@ -428,43 +480,79 @@ export class AdminModToolScannerPageComponent {
     return ack.version === normalizeVersionLine(card.patchVersion);
   }
 
-  protected markCardUpToDate(card: ModToolDiffCard): void {
+  protected async markCardUpToDate(card: ModToolDiffCard, silentFeedback = false): Promise<boolean> {
+    if (this.savingAcknowledgedKey() !== null || this.syncingAcknowledged()) return false;
     const ackKey = buildAcknowledgedGameKey(card.translatorId, card.gameTitle);
-    const next = pruneAcknowledgedVersions({
-      ...this.acknowledgedVersions(),
-      [ackKey]: {
-        version: normalizeVersionLine(card.patchVersion),
-        updatedAt: Date.now()
+    this.savingAcknowledgedKey.set(card.key);
+    if (!silentFeedback) {
+      this.status.show('กำลังบันทึกสถานะ Up-to-date…');
+    }
+    try {
+      const next = await this.scanner.saveAcknowledgedDelta(
+        this.acknowledgedVersions(),
+        {
+          [ackKey]: {
+            version: normalizeVersionLine(card.patchVersion),
+            updatedAt: Date.now()
+          }
+        }
+      );
+      this.acknowledgedVersions.set(next);
+      if (!silentFeedback) {
+        this.status.show('บันทึก Up-to-date สำเร็จ', 'success');
       }
-    });
-    this.acknowledgedVersions.set(next);
-    this.persistState();
+      return true;
+    } catch (error) {
+      if (!silentFeedback) {
+        this.status.show(error instanceof Error ? error.message : 'ไม่สามารถบันทึกสถานะ Up-to-date ได้', 'error');
+      }
+      return false;
+    } finally {
+      this.savingAcknowledgedKey.set(null);
+    }
   }
 
-  protected unmarkCardUpToDate(card: ModToolDiffCard): void {
+  protected async unmarkCardUpToDate(card: ModToolDiffCard): Promise<void> {
+    if (this.savingAcknowledgedKey() !== null || this.syncingAcknowledged()) return;
     const ackKey = buildAcknowledgedGameKey(card.translatorId, card.gameTitle);
     if (!this.acknowledgedVersions()[ackKey]) return;
-    const next = { ...this.acknowledgedVersions() };
-    delete next[ackKey];
-    this.acknowledgedVersions.set(next);
-    this.persistState();
+    this.savingAcknowledgedKey.set(card.key);
+    this.status.show('กำลังยกเลิกสถานะ Up-to-date…');
+    try {
+      const next = await this.scanner.saveAcknowledgedDelta(this.acknowledgedVersions(), {}, [ackKey]);
+      this.acknowledgedVersions.set(next);
+      this.status.show('ยกเลิก Up-to-date สำเร็จ', 'success');
+    } catch (error) {
+      this.status.show(error instanceof Error ? error.message : 'ไม่สามารถยกเลิกสถานะ Up-to-date ได้', 'error');
+    } finally {
+      this.savingAcknowledgedKey.set(null);
+    }
   }
 
-  protected markAllTabUpToDate(): void {
+  protected async markAllTabUpToDate(): Promise<void> {
+    if (this.scanning() || this.syncingAcknowledged() || this.savingAcknowledgedKey() !== null) return;
     const targets = this.filteredCards().filter((c) => !this.isCardUpToDate(c));
     if (targets.length === 0) return;
     const now = Date.now();
-    const updated = { ...this.acknowledgedVersions() };
+    const upserts: Record<string, AcknowledgedGameVersion> = {};
     targets.forEach((card, index) => {
       const ackKey = buildAcknowledgedGameKey(card.translatorId, card.gameTitle);
-      updated[ackKey] = {
+      upserts[ackKey] = {
         version: normalizeVersionLine(card.patchVersion),
         updatedAt: now + index
       };
     });
-    this.acknowledgedVersions.set(pruneAcknowledgedVersions(updated));
-    this.persistState();
-    this.status.show(`ทำเครื่องหมาย Up-to-date แล้ว ${targets.length} รายการ`, 'success');
+    this.savingAcknowledgedKey.set('__all__');
+    this.status.show(`กำลังบันทึก Up-to-date ${targets.length} รายการ…`);
+    try {
+      const next = await this.scanner.saveAcknowledgedDelta(this.acknowledgedVersions(), upserts);
+      this.acknowledgedVersions.set(next);
+      this.status.show(`ทำเครื่องหมาย Up-to-date แล้ว ${targets.length} รายการ`, 'success');
+    } catch (error) {
+      this.status.show(error instanceof Error ? error.message : 'ไม่สามารถบันทึกสถานะ Up-to-date ได้', 'error');
+    } finally {
+      this.savingAcknowledgedKey.set(null);
+    }
   }
 
   protected clearResults(): void {
@@ -537,7 +625,7 @@ export class AdminModToolScannerPageComponent {
     this.scanner.saveScanState({
       cards: this.cards(),
       translatorLogs: {},
-      acknowledgedVersions: this.acknowledgedVersions(),
+      acknowledgedVersions: {},
       hiddenKeys: [],
       openedKeys: this.openedKeys(),
       completedKeys: this.completedKeys(),

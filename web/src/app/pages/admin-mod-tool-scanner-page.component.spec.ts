@@ -1,7 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
 import { AdminModToolScannerPageComponent } from './admin-mod-tool-scanner-page.component';
-import { ModToolScannerService } from '../services/mod-tool-scanner.service';
+import { ModToolScannerService, pruneAcknowledgedVersions } from '../services/mod-tool-scanner.service';
 import { TranslatorRepository } from '../repositories/translator.repository';
 import { PatchRepository } from '../repositories/patch.repository';
 import { StatusMessageService } from '../shared/status-message.service';
@@ -42,6 +42,19 @@ describe('AdminModToolScannerPageComponent', () => {
       lastScannedAt: null
     }),
     saveScanState: jasmine.createSpy('saveScanState'),
+    loadAcknowledgedVersions: jasmine.createSpy('loadAcknowledgedVersions').and.resolveTo({}),
+    saveAcknowledgedDelta: jasmine.createSpy('saveAcknowledgedDelta').and.callFake(
+      async (
+        currentMap: Record<string, { version: string; updatedAt: number }>,
+        upserts: Record<string, { version: string; updatedAt: number }>,
+        removals: readonly string[] = []
+      ) => {
+        const merged = { ...currentMap };
+        for (const k of removals) delete merged[k];
+        Object.assign(merged, upserts);
+        return pruneAcknowledgedVersions(merged);
+      }
+    ),
     savePrefill: jasmine.createSpy('savePrefill').and.returnValue('tok-1'),
     fetchGeminiModels: jasmine.createSpy('fetchGeminiModels').and.resolveTo([]),
     scanTranslatorModTool: jasmine.createSpy('scanTranslatorModTool'),
@@ -58,6 +71,23 @@ describe('AdminModToolScannerPageComponent', () => {
   };
 
   beforeEach(async () => {
+    mockScanner.loadAcknowledgedVersions.calls.reset();
+    mockScanner.loadAcknowledgedVersions.and.resolveTo({});
+    mockScanner.saveAcknowledgedDelta.calls.reset();
+    mockScanner.saveAcknowledgedDelta.and.callFake(
+      async (
+        currentMap: Record<string, { version: string; updatedAt: number }>,
+        upserts: Record<string, { version: string; updatedAt: number }>,
+        removals: readonly string[] = []
+      ) => {
+        const merged = { ...currentMap };
+        for (const k of removals) delete merged[k];
+        Object.assign(merged, upserts);
+        return pruneAcknowledgedVersions(merged);
+      }
+    );
+    mockStatus.show.calls.reset();
+
     await TestBed.configureTestingModule({
       imports: [AdminModToolScannerPageComponent],
       providers: [
@@ -154,6 +184,7 @@ describe('AdminModToolScannerPageComponent', () => {
       key: 'thairomdb_patch_prefill_done',
       newValue: JSON.stringify({ cardKey: 'new:t1:finalfantasy', completedAt: 123 })
     } as StorageEvent);
+    await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(internals.completedKeys()).toContain('new:t1:finalfantasy');
     expect(internals.isCardUpToDate(newCard)).toBeTrue();
@@ -173,6 +204,9 @@ describe('AdminModToolScannerPageComponent', () => {
     internals.acknowledgedVersions.set({ 't1:oldgame': { version: '1.0', updatedAt: 10 } });
     internals.completedKeys.set(['new:t1:done']);
 
+    mockScanner.loadAcknowledgedVersions.and.resolveTo({
+      't1:oldgame': { version: '1.0', updatedAt: 10 }
+    });
     mockScanner.scanTranslatorModTool.and.resolveTo({
       unchanged: false,
       hash: '',
@@ -226,15 +260,15 @@ describe('AdminModToolScannerPageComponent', () => {
     expect(internals.cards()[0].editablePatchVersion).toBe('v1.1');
   });
 
-  it('supports new/update/uptodate tabs, markCardUpToDate, unmarkCardUpToDate, and markAllTabUpToDate', () => {
+  it('supports new/update/uptodate tabs, markCardUpToDate, unmarkCardUpToDate, and markAllTabUpToDate', async () => {
     const internals = component as unknown as {
       cards: { set: (v: unknown[]) => void };
       activeTab: { set: (v: string) => void };
       counts: () => { actionable: number; new: number; update: number; uptodate: number; all: number };
       filteredCards: () => Array<{ key: string }>;
-      markCardUpToDate: (c: unknown) => void;
-      unmarkCardUpToDate: (c: unknown) => void;
-      markAllTabUpToDate: () => void;
+      markCardUpToDate: (c: unknown) => Promise<boolean>;
+      unmarkCardUpToDate: (c: unknown) => Promise<void>;
+      markAllTabUpToDate: () => Promise<void>;
     };
 
     const newCard = {
@@ -277,17 +311,28 @@ describe('AdminModToolScannerPageComponent', () => {
     internals.activeTab.set('new');
     expect(internals.filteredCards().map((c) => c.key)).toEqual(['new:t1:gamea']);
 
-    internals.markCardUpToDate(newCard);
+    await internals.markCardUpToDate(newCard);
+    expect(mockScanner.saveAcknowledgedDelta).toHaveBeenCalledWith(
+      {},
+      jasmine.objectContaining({
+        't1:gamea': jasmine.objectContaining({ version: '1.0' })
+      })
+    );
     expect(internals.counts()).toEqual({ actionable: 1, new: 0, update: 1, uptodate: 2, all: 3 });
 
     internals.activeTab.set('uptodate');
     expect(internals.filteredCards().map((c) => c.key)).toEqual(['new:t1:gamea', 'existing:p3']);
 
-    internals.unmarkCardUpToDate(newCard);
+    await internals.unmarkCardUpToDate(newCard);
+    expect(mockScanner.saveAcknowledgedDelta).toHaveBeenCalledWith(
+      jasmine.any(Object),
+      {},
+      ['t1:gamea']
+    );
     expect(internals.counts()).toEqual({ actionable: 2, new: 1, update: 1, uptodate: 1, all: 3 });
 
     internals.activeTab.set('actionable');
-    internals.markAllTabUpToDate();
+    await internals.markAllTabUpToDate();
     expect(internals.counts()).toEqual({ actionable: 0, new: 0, update: 0, uptodate: 3, all: 3 });
   });
 
@@ -337,5 +382,51 @@ describe('AdminModToolScannerPageComponent', () => {
     fixture.detectChanges();
 
     expect(internals.cards()[0].editablePatchVersion).toBe('v1.2\n- แก้ไขคำผิด');
+  });
+
+  it('loads acknowledgedVersions from RTDB on init and supports forceSyncAcknowledged', async () => {
+    const internals = component as unknown as {
+      acknowledgedVersions: () => Record<string, { version: string; updatedAt: number }>;
+      acknowledgedSyncedAt: () => string | null;
+      forceSyncAcknowledged: () => Promise<void>;
+    };
+
+    expect(mockScanner.loadAcknowledgedVersions).toHaveBeenCalled();
+
+    mockScanner.loadAcknowledgedVersions.and.resolveTo({
+      't1:syncedgame': { version: '1.5', updatedAt: 2000 }
+    });
+    await internals.forceSyncAcknowledged();
+
+    expect(internals.acknowledgedVersions()).toEqual({
+      't1:syncedgame': { version: '1.5', updatedAt: 2000 }
+    });
+    expect(internals.acknowledgedSyncedAt()).toBeTruthy();
+    expect(mockStatus.show).toHaveBeenCalledWith('กำลังซิงค์รายการ Up-to-date…');
+    expect(mockStatus.show).toHaveBeenCalledWith('ซิงค์รายการ Up-to-date สำเร็จ', 'success');
+  });
+
+  it('keeps acknowledgedVersions unchanged and shows error toast when saveAcknowledgedDelta fails', async () => {
+    const internals = component as unknown as {
+      acknowledgedVersions: () => Record<string, { version: string; updatedAt: number }>;
+      markCardUpToDate: (c: unknown) => Promise<boolean>;
+    };
+
+    mockScanner.saveAcknowledgedDelta.and.rejectWith(new Error('Permission denied'));
+    const ok = await internals.markCardUpToDate({
+      key: 'new:t1:failgame',
+      kind: 'new',
+      translatorId: 't1',
+      translatorName: 'Team',
+      translatorShortName: 'team',
+      gameTitle: 'Fail Game',
+      system: 'GBA',
+      patchVersion: 'v1.0',
+      coverUrl: ''
+    });
+
+    expect(ok).toBeFalse();
+    expect(internals.acknowledgedVersions()).toEqual({});
+    expect(mockStatus.show).toHaveBeenCalledWith('Permission denied', 'error');
   });
 });
