@@ -154,8 +154,15 @@ export class AdminModToolScannerPageComponent {
     try {
       const parsed = JSON.parse(event.newValue) as { cardKey?: string };
       if (!parsed.cardKey) return;
+      const targetCard = this.cards().find((c) => c.key === parsed.cardKey);
+      let changed = false;
       if (!this.completedKeys().includes(parsed.cardKey)) {
         this.completedKeys.update((keys) => [...keys, parsed.cardKey!]);
+        changed = true;
+      }
+      if (targetCard) {
+        this.markCardUpToDate(targetCard);
+      } else if (changed) {
         this.persistState();
       }
     } catch {
@@ -322,7 +329,7 @@ export class AdminModToolScannerPageComponent {
     window.open(url, '_blank');
   }
 
-  protected async quickUpdate(card: ModToolDiffCard): Promise<void> {
+  protected async quickUpdate(card: ModToolDiffCard, silent = false): Promise<void> {
     if (!card.existingPatchId || this.updatingKey()) return;
     const nextVersion = (card.editablePatchVersion ?? card.patchVersion).trim();
     if (!nextVersion) {
@@ -333,18 +340,18 @@ export class AdminModToolScannerPageComponent {
     this.updatingKey.set(card.key);
     this.status.show('กำลังอัปเดตเวอร์ชัน…');
     try {
-      const updateDate = resolveScanUpdateDateIso(this.updateDateMode(), card.updatedAtIso);
+      const updateDate = silent ? null : resolveScanUpdateDateIso(this.updateDateMode(), card.updatedAtIso);
       await this.patchRepo.quickUpdateVersion(
         card.existingPatchId,
         nextVersion,
         updateDate,
-        true
+        !silent
       );
       if (!this.completedKeys().includes(card.key)) {
         this.completedKeys.update((keys) => [...keys, card.key]);
       }
-      this.persistState();
-      this.status.show('อัปเดตเวอร์ชันสำเร็จ', 'success');
+      this.markCardUpToDate(card);
+      this.status.show(silent ? 'อัปเดตเงียบสำเร็จ' : 'อัปเดตเวอร์ชันสำเร็จ', 'success');
     } catch (error) {
       this.status.show(error instanceof Error ? error.message : 'ไม่สามารถอัปเดตเวอร์ชันได้', 'error');
     } finally {

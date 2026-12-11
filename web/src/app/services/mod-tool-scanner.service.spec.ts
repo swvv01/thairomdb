@@ -5,6 +5,7 @@ import {
   HAPPY2YOU_PLATFORM_MAP,
   MAX_ACKNOWLEDGED_GAMES,
   MONSTER_PLAE_PLATFORM_MAP,
+  MURPHY_TH_PLATFORM_MAP,
   NONPLAE_PLATFORM_MAP,
   TALUBGAMETHAI_PLATFORM_MAP,
   ModToolScannerError,
@@ -607,5 +608,52 @@ describe('ModToolScannerService', () => {
     expect(resolveScanUpdateDateIso('tomorrow', sourceIso, now)).toBe(
       new Date(2026, 11, 11, 0, 0, 0, 0).toISOString()
     );
+  });
+
+  it('maps murphy-th normalized catalog items with platformMap, description, relative/absolute cover, no patchTool, and effectiveUpdatedAt', () => {
+    const localDate = new Date(2026, 11, 10, 0, 0, 0, 0);
+    const mapped = mapDirectCatalogItems(
+      [
+        {
+          id: 'metal-slader-glory-director-s-cut',
+          title: "Metal Slader Glory: Director's Cut",
+          platform: 'SNES',
+          version: 'v1.0',
+          description: 'แพตช์ภาษาไทย Metal Slader Glory\n- แปลเนื้อเรื่องครบ 100%',
+          cover: 'https://cdn.imgchest.com/files/sample.png',
+          effectiveUpdatedAt: localDate.getTime()
+        },
+        {
+          id: 'silent-hill-downpour',
+          title: 'Silent Hill: Downpour',
+          platform: 'RPCS3',
+          version: 'v1.0 Beta',
+          description: 'รองรับ BLUS30565',
+          cover: 'assets/guides/silent-hill-downpour/downpour-cover-thumb.jpg',
+          effectiveUpdatedAt: localDate.getTime()
+        }
+      ],
+      'https://www.murphy-th.com/',
+      MURPHY_TH_PLATFORM_MAP
+    );
+
+    expect(mapped).toEqual([
+      {
+        gameTitle: "Metal Slader Glory: Director's Cut",
+        system: 'SFC',
+        patchVersion: 'v1.0\nแพตช์ภาษาไทย Metal Slader Glory\n- แปลเนื้อเรื่องครบ 100%',
+        coverUrl: 'https://cdn.imgchest.com/files/sample.png',
+        updatedAtText: '2026-12-10 00:00',
+        updatedAtIso: localDate.toISOString()
+      },
+      {
+        gameTitle: 'Silent Hill: Downpour',
+        system: 'PS3',
+        patchVersion: 'v1.0 Beta\nรองรับ BLUS30565',
+        coverUrl: 'https://www.murphy-th.com/assets/guides/silent-hill-downpour/downpour-cover-thumb.jpg',
+        updatedAtText: '2026-12-10 00:00',
+        updatedAtIso: localDate.toISOString()
+      }
+    ]);
   });
 });

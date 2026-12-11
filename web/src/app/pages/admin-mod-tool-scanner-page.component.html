@@ -15,34 +15,20 @@
             <i class="fa-solid fa-users mr-1" aria-hidden="true"></i>ทีมแปลเป้าหมาย
           </label>
           <div class="relative" (click)="$event.stopPropagation()">
-            <input
-              id="translator-target-input"
-              type="text"
-              class="scanner-input w-full"
-              placeholder="พิมพ์ชื่อทีมแปลเพื่อค้นหา…"
-              [value]="translatorInputValue()"
-              (focus)="openTranslatorAutocomplete($event)"
-              (input)="onTranslatorSearchInput($any($event.target).value)"
-              (keydown.escape)="closeTranslatorAutocomplete()"
-              autocomplete="off"
-              role="combobox"
-              [attr.aria-expanded]="translatorAutocompleteOpen()"
-              aria-controls="scanner-translator-options"
+            <input id="translator-target-input" type="text" class="scanner-input w-full"
+              placeholder="พิมพ์ชื่อทีมแปลเพื่อค้นหา…" [value]="translatorInputValue()"
+              (focus)="openTranslatorAutocomplete($event)" (input)="onTranslatorSearchInput($any($event.target).value)"
+              (keydown.escape)="closeTranslatorAutocomplete()" autocomplete="off" role="combobox"
+              [attr.aria-expanded]="translatorAutocompleteOpen()" aria-controls="scanner-translator-options"
               [disabled]="scanning()" />
 
             @if (translatorAutocompleteOpen()) {
-            <ul
-              id="scanner-translator-options"
-              role="listbox"
+            <ul id="scanner-translator-options" role="listbox"
               class="autocomplete-list absolute z-20 w-full mt-1 max-h-64 overflow-y-auto list-none p-0 m-0">
               @for (t of filteredModToolTranslators(); track t.id) {
               <li>
-                <button
-                  type="button"
-                  role="option"
-                  class="autocomplete-option w-full text-left px-3 py-2 text-base"
-                  [attr.aria-selected]="selectedTranslatorId() === t.id"
-                  (click)="selectTranslator(t)">
+                <button type="button" role="option" class="autocomplete-option w-full text-left px-3 py-2 text-base"
+                  [attr.aria-selected]="selectedTranslatorId() === t.id" (click)="selectTranslator(t)">
                   {{ t.shortName }} - {{ t.name }}
                 </button>
               </li>
@@ -58,13 +44,10 @@
           <label for="max-games-select" class="block font-bold text-base mb-1">
             <i class="fa-solid fa-list-ol mr-1" aria-hidden="true"></i>จำนวนเกมสูงสุดต่อเว็บ
           </label>
-          <select
-            id="max-games-select"
-            class="scanner-input"
-            (change)="onMaxGamesChange($any($event.target).value)"
+          <select id="max-games-select" class="scanner-input" (change)="onMaxGamesChange($any($event.target).value)"
             [disabled]="scanning()">
-            <option value="5" [selected]="maxGames() === 5">ไม่เกิน 5 เกม</option>
-            <option value="10" [selected]="maxGames() === 10">ไม่เกิน 10 เกม (แนะนำ)</option>
+            <option value="5" [selected]="maxGames() === 5">ไม่เกิน 5 เกม (แนะนำ)</option>
+            <option value="10" [selected]="maxGames() === 10">ไม่เกิน 10 เกม</option>
             <option value="20" [selected]="maxGames() === 20">ไม่เกิน 20 เกม</option>
             <option value="0" [selected]="maxGames() === 0">ทั้งหมด</option>
           </select>
@@ -74,11 +57,8 @@
           <label for="update-date-mode-select" class="block font-bold text-base mb-1">
             <i class="fa-regular fa-calendar mr-1" aria-hidden="true"></i>Update Date (เมื่อกด Add / อัปเดตเลย)
           </label>
-          <select
-            id="update-date-mode-select"
-            class="scanner-input"
-            (change)="onUpdateDateModeChange($any($event.target).value)"
-            [disabled]="scanning()">
+          <select id="update-date-mode-select" class="scanner-input"
+            (change)="onUpdateDateModeChange($any($event.target).value)" [disabled]="scanning()">
             <option value="source" [selected]="updateDateMode() === 'source'">ตามวันที่อัปเดตของเว็บ (แนะนำ)</option>
             <option value="now" [selected]="updateDateMode() === 'now'">ปัจจุบัน</option>
             <option value="yesterday" [selected]="updateDateMode() === 'yesterday'">เมื่อวาน (23:59)</option>
@@ -88,18 +68,12 @@
 
         <div class="flex flex-wrap items-center gap-3 pt-1">
           @if (!scanning()) {
-          <button
-            type="button"
-            class="scanner-btn scanner-btn--primary"
-            (click)="startScan()"
+          <button type="button" class="scanner-btn scanner-btn--primary" (click)="startScan()"
             [disabled]="!selectedTranslator()">
             <i class="fa-solid fa-magnifying-glass mr-1" aria-hidden="true"></i>เริ่มสแกน
           </button>
           } @else {
-          <button
-            type="button"
-            class="scanner-btn scanner-btn--danger"
-            (click)="cancelScan()">
+          <button type="button" class="scanner-btn scanner-btn--danger" (click)="cancelScan()">
             <i class="fa-solid fa-xmark mr-1" aria-hidden="true"></i>ยกเลิกการสแกน
           </button>
           }
@@ -117,7 +91,8 @@
             <span>{{ scanStatusText() }}</span>
             <span>{{ scanProgress().done }} / {{ scanProgress().total }}</span>
           </div>
-          <div class="progress-track w-full h-3 overflow-hidden" role="progressbar" [attr.aria-valuenow]="scanProgressPercent()" aria-valuemin="0" aria-valuemax="100">
+          <div class="progress-track w-full h-3 overflow-hidden" role="progressbar"
+            [attr.aria-valuenow]="scanProgressPercent()" aria-valuemin="0" aria-valuemax="100">
             <div class="progress-fill h-full transition-all duration-200" [style.width.%]="scanProgressPercent()"></div>
           </div>
         </div>
@@ -130,49 +105,24 @@
     <article class="scanner-card">
       <div class="pb-4 border-b border-[var(--color-border)]">
         <div class="flex flex-wrap gap-2" role="tablist" aria-label="กรองผลการสแกน">
-          <button
-            type="button"
-            class="tab-btn"
-            role="tab"
-            [attr.aria-selected]="activeTab() === 'actionable'"
-            [class.tab-btn--active]="activeTab() === 'actionable'"
-            (click)="activeTab.set('actionable')">
+          <button type="button" class="tab-btn" role="tab" [attr.aria-selected]="activeTab() === 'actionable'"
+            [class.tab-btn--active]="activeTab() === 'actionable'" (click)="activeTab.set('actionable')">
             ใหม่ + อัปเดต ({{ counts().actionable }})
           </button>
-          <button
-            type="button"
-            class="tab-btn"
-            role="tab"
-            [attr.aria-selected]="activeTab() === 'new'"
-            [class.tab-btn--active]="activeTab() === 'new'"
-            (click)="activeTab.set('new')">
+          <button type="button" class="tab-btn" role="tab" [attr.aria-selected]="activeTab() === 'new'"
+            [class.tab-btn--active]="activeTab() === 'new'" (click)="activeTab.set('new')">
             ใหม่ ({{ counts().new }})
           </button>
-          <button
-            type="button"
-            class="tab-btn"
-            role="tab"
-            [attr.aria-selected]="activeTab() === 'update'"
-            [class.tab-btn--active]="activeTab() === 'update'"
-            (click)="activeTab.set('update')">
+          <button type="button" class="tab-btn" role="tab" [attr.aria-selected]="activeTab() === 'update'"
+            [class.tab-btn--active]="activeTab() === 'update'" (click)="activeTab.set('update')">
             อัปเดต ({{ counts().update }})
           </button>
-          <button
-            type="button"
-            class="tab-btn"
-            role="tab"
-            [attr.aria-selected]="activeTab() === 'uptodate'"
-            [class.tab-btn--active]="activeTab() === 'uptodate'"
-            (click)="activeTab.set('uptodate')">
+          <button type="button" class="tab-btn" role="tab" [attr.aria-selected]="activeTab() === 'uptodate'"
+            [class.tab-btn--active]="activeTab() === 'uptodate'" (click)="activeTab.set('uptodate')">
             Up-to-date ({{ counts().uptodate }})
           </button>
-          <button
-            type="button"
-            class="tab-btn"
-            role="tab"
-            [attr.aria-selected]="activeTab() === 'all'"
-            [class.tab-btn--active]="activeTab() === 'all'"
-            (click)="activeTab.set('all')">
+          <button type="button" class="tab-btn" role="tab" [attr.aria-selected]="activeTab() === 'all'"
+            [class.tab-btn--active]="activeTab() === 'all'" (click)="activeTab.set('all')">
             ทั้งหมด ({{ counts().all }})
           </button>
         </div>
@@ -181,19 +131,11 @@
       @if (cards().length > 0) {
       <div class="mt-4 flex flex-wrap items-center justify-between gap-2">
         @if (actionableInCurrentTabCount() > 0) {
-        <button
-          type="button"
-          class="scanner-btn"
-          (click)="markAllTabUpToDate()"
-          [disabled]="scanning()">
+        <button type="button" class="scanner-btn" (click)="markAllTabUpToDate()" [disabled]="scanning()">
           <i class="fa-solid fa-check-double mr-1" aria-hidden="true"></i>Up-to-date ทั้งหมด
         </button>
         }
-        <button
-          type="button"
-          class="scanner-btn ml-auto"
-          (click)="clearResults()"
-          [disabled]="scanning()">
+        <button type="button" class="scanner-btn ml-auto" (click)="clearResults()" [disabled]="scanning()">
           ล้างผลสแกน
         </button>
       </div>
@@ -206,133 +148,135 @@
       } @else {
       <div class="mt-5 grid gap-4">
         @for (card of filteredCards(); track card.key) {
-        <section class="diff-card flex flex-col gap-3">
-          <div class="flex flex-wrap sm:flex-nowrap gap-4 items-start">
-            @if (getPreviewImageSrc(card)) {
-            <img
-              class="cover-thumb w-[5.5rem] h-[7.25rem] object-cover shrink-0"
-              [src]="getPreviewImageSrc(card)"
-              [alt]="card.gameTitle"
-              (error)="onPreviewImageError(card.key)" />
+        <section class="diff-card">
+          <div class="diff-card__badges">
+            @if (card.kind === 'new') {
+            <span class="status-badge status-badge--new">เกมใหม่</span>
+            } @else if (card.kind === 'update') {
+            <span class="status-badge status-badge--update">อัปเดตเวอร์ชัน</span>
             } @else {
-            <div class="cover-thumb w-[5.5rem] h-[7.25rem] shrink-0 flex items-center justify-center text-[var(--color-text-muted)]" aria-hidden="true">
-              <i class="fa-solid fa-gamepad text-2xl"></i>
-            </div>
+            <span class="status-badge">มีใน DB แล้ว</span>
             }
 
-            <div class="min-w-0 flex-1 grid gap-1">
-              <div class="flex flex-wrap items-center gap-2">
-                @if (card.kind === 'new') {
-                <span class="status-badge status-badge--new">เกมใหม่</span>
-                } @else if (card.kind === 'update') {
-                <span class="status-badge status-badge--update">อัปเดตเวอร์ชัน</span>
+            @if (isCardUpToDate(card) && card.kind !== 'existing') {
+            <span class="status-badge">Up-to-date</span>
+            }
+
+            @if (isCompleted(card.key)) {
+            <span class="status-badge status-badge--done">{{ card.kind === 'new' ? 'เพิ่มแล้ว' : 'อัปเดตแล้ว' }}</span>
+            } @else if (isOpened(card.key)) {
+            <span class="status-badge">เปิดเพิ่มแล้ว</span>
+            }
+          </div>
+          <div class="diff-card__cover-col">
+            <div class="diff-card__cover-wrap">
+              <div class="diff-card__cover-frame">
+                @if (getPreviewImageSrc(card)) {
+                <img class="diff-card__cover-image" [src]="getPreviewImageSrc(card)" [alt]="'ปกเกม ' + card.gameTitle"
+                  (error)="onPreviewImageError(card.key)" />
                 } @else {
-                <span class="status-badge">มีใน DB แล้ว</span>
+                <div class="diff-card__cover-placeholder" aria-hidden="true">
+                  <i class="fa-solid fa-gamepad text-3xl"></i>
+                </div>
                 }
+              </div>
+            </div>
+          </div>
 
-                @if (isCardUpToDate(card) && card.kind !== 'existing') {
-                <span class="status-badge">Up-to-date</span>
-                }
+          <div class="diff-card__body">
 
-                @if (isCompleted(card.key)) {
-                <span class="status-badge status-badge--done">{{ card.kind === 'new' ? 'เพิ่มแล้ว' : 'อัปเดตแล้ว' }}</span>
-                } @else if (isOpened(card.key)) {
-                <span class="status-badge">เปิดเพิ่มแล้ว</span>
-                }
 
-                @if (card.system) {
-                <span class="status-badge">{{ card.system }}</span>
-                }
-                <span class="text-base text-[var(--color-text-muted)]">{{ card.translatorShortName }} - {{ card.translatorName }}</span>
+            <h2 class="diff-card__title">{{ card.gameTitle }}</h2>
+
+            <div class="diff-card__description">
+              <div>
+                <span class="diff-card__label">โดย:</span>
+                <span>{{ card.translatorShortName }} - {{ card.translatorName }}</span>
               </div>
 
-              <h2 class="text-xl font-bold m-0 break-words">{{ card.gameTitle }}</h2>
+              @if (card.system) {
+              <div>
+                <span class="diff-card__label">ระบบ:</span>
+                <span>{{ card.system }}</span>
+              </div>
+              }
 
               @if (card.updatedAtText) {
-              <p class="text-base m-0 text-[var(--color-text-muted)]">
-                อัปเดตเมื่อ: <strong>{{ card.updatedAtText }}</strong>
-              </p>
+              <div>
+                <span class="diff-card__label">อัปเดตเมื่อ:</span>
+                <span>{{ card.updatedAtText }}</span>
+              </div>
               }
 
               @if (card.kind === 'update' || card.kind === 'existing') {
-              <p class="text-base m-0 text-[var(--color-text-muted)]">
-                เวอร์ชันใน DB: <strong>{{ card.existingVersionLine || '-' }}</strong>
-              </p>
+              <div>
+                <span class="diff-card__label">เวอร์ชันใน DB:</span>
+                <strong>{{ card.existingVersionLine || '-' }}</strong>
+              </div>
               }
             </div>
           </div>
 
-          <div class="grid gap-2">
-            <div>
-              <label [attr.for]="'ver-line-' + card.key" class="block font-bold text-base mb-1">
-                Version (บรรทัดแรกที่แสดงบนการ์ด)
-              </label>
-              <input
-                [id]="'ver-line-' + card.key"
-                type="text"
-                class="scanner-input"
-                placeholder="เช่น v1.0"
-                [value]="getCardVersionLine(card)"
-                (input)="onEditableVersionLineInput(card.key, $any($event.target).value)"
-                [disabled]="updatingKey() === card.key" />
-            </div>
-
-            <div>
-              <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
-                <label [attr.for]="'ver-desc-' + card.key" class="font-bold text-base m-0">
-                  รายละเอียดแพตช์ (Version Description)
+          <div class="diff-card__editor">
+            <div class="grid gap-2">
+              <div>
+                <label [attr.for]="'ver-line-' + card.key" class="block font-bold text-base mb-1 highlight">
+                  Version
                 </label>
-                @if (getCardDescription(card)) {
-                <button
-                  type="button"
-                  class="scanner-btn"
-                  (click)="clearCardDescription(card.key)"
-                  [disabled]="updatingKey() === card.key">
-                  ล้างรายละเอียด
-                </button>
-                }
+                <input [id]="'ver-line-' + card.key" type="text" class="scanner-input" placeholder="เช่น v1.0"
+                  [value]="getCardVersionLine(card)"
+                  (input)="onEditableVersionLineInput(card.key, $any($event.target).value)"
+                  [disabled]="updatingKey() === card.key" />
               </div>
-              <textarea
-                [id]="'ver-desc-' + card.key"
-                class="scanner-input"
-                rows="3"
-                placeholder="รายละเอียดการแปลหรือบันทึกการอัปเดต..."
-                [value]="getCardDescription(card)"
-                (input)="onEditableDescriptionInput(card.key, $any($event.target).value)"
-                [disabled]="updatingKey() === card.key"></textarea>
+
+              <div>
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+                  <label [attr.for]="'ver-desc-' + card.key" class="font-bold text-base m-0 highlight">
+                    รายละเอียดแพตช์
+                  </label>
+                  @if (getCardDescription(card)) {
+                  <button type="button" class="scanner-btn" (click)="clearCardDescription(card.key)"
+                    [disabled]="updatingKey() === card.key">
+                    ล้างรายละเอียด
+                  </button>
+                  }
+                </div>
+                <textarea [id]="'ver-desc-' + card.key" class="scanner-input" rows="3"
+                  placeholder="รายละเอียดการแปลหรือบันทึกการอัปเดต..." [value]="getCardDescription(card)"
+                  (input)="onEditableDescriptionInput(card.key, $any($event.target).value)"
+                  [disabled]="updatingKey() === card.key"></textarea>
+              </div>
             </div>
-          </div>
 
-          <div class="flex flex-wrap gap-2">
-            @if (card.kind !== 'new') {
-            <button
-              type="button"
-              class="scanner-btn scanner-btn--primary"
-              (click)="quickUpdate(card)"
-              [disabled]="updatingKey() === card.key"
-              [attr.aria-busy]="updatingKey() === card.key">
-              <i class="fa-solid mr-1" [class.fa-check]="updatingKey() !== card.key" [class.fa-circle-notch]="updatingKey() === card.key" [class.fa-spin]="updatingKey() === card.key" aria-hidden="true"></i>
-              {{ updatingKey() === card.key ? 'กำลังอัปเดต…' : 'อัปเดตเลย' }}
-            </button>
-            }
-            <button
-              type="button"
-              class="scanner-btn"
-              [class.scanner-btn--primary]="card.kind === 'new'"
-              (click)="openAddTab(card)"
-              [disabled]="updatingKey() === card.key">
-              <i class="fa-solid fa-plus mr-1" aria-hidden="true"></i>Add
-            </button>
+            <div class="flex flex-wrap gap-2">
+              @if (card.kind !== 'new') {
+              <button type="button" class="scanner-btn scanner-btn--primary" (click)="quickUpdate(card)"
+                [disabled]="updatingKey() === card.key" [attr.aria-busy]="updatingKey() === card.key">
+                <i class="fa-solid mr-1" [class.fa-check]="updatingKey() !== card.key"
+                  [class.fa-circle-notch]="updatingKey() === card.key" [class.fa-spin]="updatingKey() === card.key"
+                  aria-hidden="true"></i>
+                {{ updatingKey() === card.key ? 'กำลังอัปเดต…' : 'อัปเดตเลย' }}
+              </button>
+              <button type="button" class="scanner-btn" (click)="quickUpdate(card, true)"
+                [disabled]="updatingKey() === card.key" [attr.aria-busy]="updatingKey() === card.key">
+                <i class="fa-solid fa-bell-slash mr-1" aria-hidden="true"></i>อัปเดตเงียบ
+              </button>
+              }
+              <button type="button" class="scanner-btn" [class.scanner-btn--primary]="card.kind === 'new'"
+                (click)="openAddTab(card)" [disabled]="updatingKey() === card.key">
+                <i class="fa-solid fa-plus mr-1" aria-hidden="true"></i>Add
+              </button>
 
-            @if (canUnmarkUpToDate(card)) {
-            <button type="button" class="scanner-btn" (click)="unmarkCardUpToDate(card)">
-              ยกเลิก
-            </button>
-            } @else if (!isCardUpToDate(card)) {
-            <button type="button" class="scanner-btn" (click)="markCardUpToDate(card)">
-              <i class="fa-solid fa-check mr-1" aria-hidden="true"></i>Up-to-date
-            </button>
-            }
+              @if (canUnmarkUpToDate(card)) {
+              <button type="button" class="scanner-btn" (click)="unmarkCardUpToDate(card)">
+                ยกเลิก
+              </button>
+              } @else if (!isCardUpToDate(card)) {
+              <button type="button" class="scanner-btn" (click)="markCardUpToDate(card)">
+                <i class="fa-solid fa-check mr-1" aria-hidden="true"></i>Up-to-date
+              </button>
+              }
+            </div>
           </div>
         </section>
         }

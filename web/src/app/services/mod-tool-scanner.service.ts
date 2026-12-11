@@ -135,6 +135,22 @@ export const TALUBGAMETHAI_PLATFORM_MAP: Record<string, string> = {
   'snes': 'SFC'
 };
 
+export const MURPHY_TH_PLATFORM_MAP: Record<string, string> = {
+  'game boy': 'GB',
+  'game boy advance': 'GBA',
+  'game boy color': 'GBC',
+  'nes': 'FC',
+  'nintendo ds': 'NDS',
+  'nintendo gamecube': 'GC',
+  'playstation 1': 'PSX',
+  'playstation 2': 'PS2',
+  'playstation 3': 'PS3',
+  'ps3': 'PS3',
+  'rpcs3': 'PS3',
+  'psp': 'PSP',
+  'snes': 'SFC'
+};
+
 export const SUPPORTED_MOD_TOOL_PROFILES: readonly ModToolTranslatorProfile[] = [
   {
     shortName: 'monster-plae',
@@ -208,6 +224,13 @@ export const SUPPORTED_MOD_TOOL_PROFILES: readonly ModToolTranslatorProfile[] = 
       from: 'https://thiwazar.github.io/Plaegamekao/',
       to: 'https://thai-patch-library.windswitchnsp.chatgpt.site/library/'
     }
+  },
+  {
+    shortName: 'murphy-th',
+    scanUrl: 'https://www.murphy-th.com/',
+    includeFields: ['id', 'title', 'platform', 'version', 'description', 'cover', 'effectiveUpdatedAt'],
+    directJson: true,
+    platformMap: MURPHY_TH_PLATFORM_MAP
   }
 ];
 
@@ -748,9 +771,9 @@ export class ModToolScannerService {
 
   getMaxGames(): number {
     const raw = this.readLocalStorage(MAX_GAMES_STORAGE_KEY);
-    if (raw === null) return 10;
+    if (raw === null) return 5;
     const parsed = Number(raw);
-    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 10;
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 5;
   }
 
   saveMaxGames(value: number): void {

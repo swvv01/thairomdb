@@ -721,6 +721,19 @@ async function fetchModToolContent(
     };
   }
 
+  // รองรับเว็บที่ใช้ Supabase admin_catalog ผ่าน assets/supabase-config.js (เช่น murphy-th.com)
+  const supabaseCatalog = await fetchSupabaseAdminCatalog(mainHtml, finalUrl, headers);
+  if (supabaseCatalog) {
+    const compacted = compactCatalogJson(supabaseCatalog, maxGames, sortBy, sortDirection, includeFields, maxStringLen, preserveNewlines, filterEquals, filterNotEquals);
+    if (compacted) {
+      return {
+        finalUrl,
+        combinedText: `=== JSON CATALOG (${finalUrl}) ===\n${compacted.jsonText}`.slice(0, maxTotalLen),
+        catalogItems: compacted.items
+      };
+    }
+  }
+
   const baseOrigin = new URL(finalUrl).origin;
   const jsonMatches = Array.from(mainHtml.matchAll(/["']([^"'?#\s]+\.json(?:\?[^"'\s]*)?)["']/gi))
     .map((m) => m[1])
@@ -876,6 +889,129 @@ function compareCatalogField(aVal: unknown, bVal: unknown, direction: 'asc' | 'd
   }
 
   return aStr.localeCompare(bStr, 'th', { sensitivity: 'base' }) * mult;
+}
+
+const THAI_MONTH_MAP: Record<string, number> = {
+  'มกราคม': 0, 'ม.ค.': 0,
+  'กุมภาพันธ์': 1, 'ก.พ.': 1,
+  'มีนาคม': 2, 'มี.ค.': 2,
+  'เมษายน': 3, 'เม.ย.': 3,
+  'พฤษภาคม': 4, 'พ.ค.': 4,
+  'มิถุนายน': 5, 'มิ.ย.': 5,
+  'กรกฎาคม': 6, 'ก.ค.': 6,
+  'สิงหาคม': 7, 'ส.ค.': 7,
+  'กันยายน': 8, 'ก.ย.': 8,
+  'ตุลาคม': 9, 'ต.ค.': 9,
+  'พฤศจิกายน': 10, 'พ.ย.': 10,
+  'ธันวาคม': 11, 'ธ.ค.': 11
+};
+
+function parseThaiDateToMs(raw: string): number {
+  const match = raw.trim().match(/^(\d{1,2})\s+([^\s]+)\s+(\d{4})$/);
+  if (!match) return 0;
+  const day = Number(match[1]);
+  const monthIdx = THAI_MONTH_MAP[match[2]];
+  let year = Number(match[3]);
+  if (!Number.isFinite(day) || monthIdx === undefined || !Number.isFinite(year)) return 0;
+  if (year >= 2400) year -= 543;
+  // Convert 00:00 Asia/Bangkok (+07:00) to UTC ms
+  return Date.UTC(year, monthIdx, day) - 7 * 3600_000;
+}
+
+async function fetchSupabaseAdminCatalog(
+  html: string,
+  baseUrl: string,
+  headers: Record<string, string>
+): Promise<string | null> {
+  if (!html.includes('admin_catalog')) return null;
+  const configMatch = html.match(/<script[^>]+src=["']([^"']*supabase-config\.js(?:\?[^"']*)?)["']/i);
+  if (!configMatch?.[1]) return null;
+
+  let configUrl: string;
+  try {
+    configUrl = new URL(configMatch[1], baseUrl).toString();
+  } catch {
+    return null;
+  }
+  if (!parsePublicHttpUrl(configUrl)) return null;
+
+  const cfgRes = await fetch(configUrl, { redirect: 'follow', headers });
+  if (!cfgRes.ok) return null;
+  const cfgText = await cfgRes.text();
+
+  const supabaseUrl = cfgText.match(/url\s*:\s*["'](https:\/\/[^"']+\.supabase\.co)["']/i)?.[1];
+  const anonKey = cfgText.match(/anonKey\s*:\s*["']([^"']+)["']/i)?.[1];
+  if (!supabaseUrl || !anonKey || !parsePublicHttpUrl(supabaseUrl)) return null;
+
+  const catalogRes = await fetch(`${supabaseUrl}/rest/v1/admin_catalog?id=eq.main&select=data`, {
+    redirect: 'follow',
+    headers: {
+      ...headers,
+      apikey: anonKey,
+      Authorization: `Bearer ${anonKey}`
+    }
+  });
+  if (!catalogRes.ok) return null;
+
+  const rows = await catalogRes.json() as Array<{
+    data?: {
+      games?: Array<{
+        game?: Record<string, unknown>;
+        profile?: Record<string, unknown>;
+      }>;
+      displayOrder?: unknown[];
+    };
+  }>;
+  const data = rows?.[0]?.data;
+  const rawGames = Array.isArray(data?.games) ? data.games : [];
+  if (rawGames.length === 0) return null;
+
+  const orderIndex = new Map<string, number>();
+  if (Array.isArray(data?.displayOrder)) {
+    data.displayOrder.forEach((id, idx) => {
+      const key = String(id ?? '').trim();
+      if (key && !orderIndex.has(key)) orderIndex.set(key, idx);
+    });
+  }
+
+  const orderedGames = [...rawGames].sort((a, b) => {
+    const aId = String(a?.game?.['id'] ?? '').trim();
+    const bId = String(b?.game?.['id'] ?? '').trim();
+    const aIdx = orderIndex.get(aId) ?? Number.MAX_SAFE_INTEGER;
+    const bIdx = orderIndex.get(bId) ?? Number.MAX_SAFE_INTEGER;
+    return aIdx - bIdx;
+  });
+
+  const normalized: Record<string, unknown>[] = [];
+  for (const entry of orderedGames) {
+    const game = entry?.game;
+    const profile = entry?.profile;
+    if (!game || typeof game !== 'object') continue;
+    if (game['hidden'] === true) continue;
+    if (String(game['status'] ?? '').trim().toLowerCase() === 'translating') continue;
+
+    const consoles = Array.isArray(game['consoles']) ? game['consoles'] : [];
+    const rawPlatform = String(consoles[0] ?? String(game['console'] ?? '').split(/[•,/]/)[0] ?? '').trim();
+    if (/^(?:pc|java mobile)$/i.test(rawPlatform)) continue;
+
+    const title = String(game['title'] ?? '').trim();
+    if (!title) continue;
+
+    const rawSummary = String(profile?.['summary'] ?? '').replace(/\[\[[a-z0-9_-]+:([\s\S]*?)\]\]/gi, '$1').trim();
+    const updatedMs = parseThaiDateToMs(String(profile?.['updated'] ?? ''));
+
+    normalized.push({
+      id: String(game['id'] ?? '').trim(),
+      title,
+      platform: rawPlatform,
+      version: String(game['version'] ?? '').trim(),
+      description: rawSummary,
+      cover: String(game['cardCover'] ?? game['cover'] ?? profile?.['cover'] ?? '').trim(),
+      ...(updatedMs > 0 ? { effectiveUpdatedAt: updatedMs } : {})
+    });
+  }
+
+  return normalized.length > 0 ? JSON.stringify(normalized) : null;
 }
 
 function extractBalancedJsonArray(source: string, startIdx: number): unknown[] | null {

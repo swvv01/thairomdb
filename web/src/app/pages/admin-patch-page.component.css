@@ -221,18 +221,100 @@ label.required::before {
   background-color: var(--color-surface-light);
 }
 
+.fb-post-dialog-backdrop {
+  z-index: 60;
+}
+
 .fb-post-dialog {
-  width: min(38rem, 100%);
-  max-height: 90dvh;
+  width: min(38rem, calc(100vw - 1.5rem));
+  max-width: 100%;
+  max-height: calc(100dvh - 1.5rem);
   overflow-y: auto;
+  overflow-x: hidden;
+  box-sizing: border-box;
+}
+
+.fb-post-dialog-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.fb-post-dialog-header h2 {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.fb-post-dialog-close {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  font-size: 1.15rem;
+  line-height: 1;
+  background-color: var(--color-surface);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+}
+
+.fb-post-dialog-close:hover {
+  background-color: var(--color-surface-light);
+}
+
+.fb-post-field-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 0.5rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.fb-post-field-input {
+  flex: 1 1 0%;
+  min-width: 0;
+  max-width: 100%;
+  margin-top: 0;
+  box-sizing: border-box;
+}
+
+.fb-post-field-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }
 
 .fb-post-textarea {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   min-height: 9rem;
   resize: vertical;
   font-size: 1rem;
   line-height: 1.5;
+  box-sizing: border-box;
+}
+
+@media (max-width: 640px) {
+  .fb-post-dialog-backdrop {
+    padding: 0.5rem;
+  }
+
+  .fb-post-dialog {
+    width: 100%;
+    max-height: calc(100dvh - 1rem);
+    padding: 1rem;
+  }
+
+  .fb-post-field-input {
+    flex: 1 1 100%;
+    width: 100%;
+  }
 }
 
 .form-actions {

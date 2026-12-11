@@ -94,10 +94,10 @@ describe('AdminModToolScannerPageComponent', () => {
     expect(internals.selectedTranslatorId()).toBe('t1');
   });
 
-  it('calls quickUpdateVersion without edge sync on quickUpdate', async () => {
-    await (component as unknown as { quickUpdate: (c: unknown) => Promise<void> }).quickUpdate({
+  it('calls quickUpdateVersion without edge sync and moves card to Up-to-date on quickUpdate', async () => {
+    const card = {
       key: 'update:p1',
-      kind: 'update',
+      kind: 'update' as const,
       translatorId: 't1',
       translatorName: 'Team A',
       translatorShortName: 'TeamA',
@@ -107,7 +107,17 @@ describe('AdminModToolScannerPageComponent', () => {
       editablePatchVersion: 'v1.2\n- แก้บั๊ก',
       coverUrl: '',
       existingPatchId: 'p1'
-    });
+    };
+    const internals = component as unknown as {
+      cards: { set: (v: unknown[]) => void };
+      isCardUpToDate: (c: unknown) => boolean;
+      quickUpdate: (c: unknown, silent?: boolean) => Promise<void>;
+      onStorageEvent: (e: StorageEvent) => void;
+      completedKeys: () => string[];
+    };
+    internals.cards.set([card]);
+
+    await internals.quickUpdate(card);
 
     expect(mockPatchRepo.quickUpdateVersion).toHaveBeenCalledWith(
       'p1',
@@ -115,7 +125,38 @@ describe('AdminModToolScannerPageComponent', () => {
       jasmine.any(String),
       true
     );
+    expect(internals.isCardUpToDate(card)).toBeTrue();
     expect(mockStatus.show).toHaveBeenCalledWith('อัปเดตเวอร์ชันสำเร็จ', 'success');
+
+    mockPatchRepo.quickUpdateVersion.calls.reset();
+    await internals.quickUpdate(card, true);
+    expect(mockPatchRepo.quickUpdateVersion).toHaveBeenCalledWith(
+      'p1',
+      'v1.2\n- แก้บั๊ก',
+      null,
+      false
+    );
+    expect(mockStatus.show).toHaveBeenCalledWith('อัปเดตเงียบสำเร็จ', 'success');
+
+    const newCard = {
+      key: 'new:t1:finalfantasy',
+      kind: 'new' as const,
+      translatorId: 't1',
+      translatorName: 'Team A',
+      translatorShortName: 'TeamA',
+      gameTitle: 'Final Fantasy',
+      system: 'FC',
+      patchVersion: 'v1.0',
+      coverUrl: ''
+    };
+    internals.cards.set([card, newCard]);
+    internals.onStorageEvent({
+      key: 'thairomdb_patch_prefill_done',
+      newValue: JSON.stringify({ cardKey: 'new:t1:finalfantasy', completedAt: 123 })
+    } as StorageEvent);
+
+    expect(internals.completedKeys()).toContain('new:t1:finalfantasy');
+    expect(internals.isCardUpToDate(newCard)).toBeTrue();
   });
 
   it('clears previous cards before starting a new scan while keeping acknowledgedVersions/completed and focuses actionable tab', async () => {
@@ -248,5 +289,53 @@ describe('AdminModToolScannerPageComponent', () => {
     internals.activeTab.set('actionable');
     internals.markAllTabUpToDate();
     expect(internals.counts()).toEqual({ actionable: 0, new: 0, update: 0, uptodate: 3, all: 3 });
+  });
+
+  it('renders diff-card in 2-column patch-card layout with editable version and description inputs', () => {
+    const internals = component as unknown as {
+      cards: { set: (v: unknown[]) => void; (): Array<{ key: string; editablePatchVersion?: string }> };
+      activeTab: { set: (v: string) => void };
+    };
+
+    internals.cards.set([
+      {
+        key: 'new:t1:chrono',
+        kind: 'new',
+        translatorId: 't1',
+        translatorName: 'Monster แปล',
+        translatorShortName: 'monster-plae',
+        gameTitle: 'Chrono Trigger',
+        system: 'SNES',
+        patchVersion: 'v1.0\n- แปลเมนู',
+        coverUrl: ''
+      }
+    ]);
+    internals.activeTab.set('actionable');
+    fixture.detectChanges();
+
+    const host = fixture.nativeElement as HTMLElement;
+    const cardEl = host.querySelector('.diff-card');
+    expect(cardEl).toBeTruthy();
+    expect(cardEl?.querySelector('.diff-card__cover-col')).toBeTruthy();
+    expect(cardEl?.querySelector('.diff-card__title')?.textContent?.trim()).toBe('Chrono Trigger');
+    expect(cardEl?.querySelector('.diff-card__description')?.textContent).toContain('โดย:');
+    expect(cardEl?.querySelector('.diff-card__description')?.textContent).toContain('SNES');
+
+    const versionInput = cardEl?.querySelector('#ver-line-new\\:t1\\:chrono') as HTMLInputElement | null;
+    const descTextarea = cardEl?.querySelector('#ver-desc-new\\:t1\\:chrono') as HTMLTextAreaElement | null;
+    expect(versionInput?.value).toBe('v1.0');
+    expect(descTextarea?.value).toBe('- แปลเมนู');
+
+    if (versionInput) {
+      versionInput.value = 'v1.2';
+      versionInput.dispatchEvent(new Event('input'));
+    }
+    if (descTextarea) {
+      descTextarea.value = '- แก้ไขคำผิด';
+      descTextarea.dispatchEvent(new Event('input'));
+    }
+    fixture.detectChanges();
+
+    expect(internals.cards()[0].editablePatchVersion).toBe('v1.2\n- แก้ไขคำผิด');
   });
 });

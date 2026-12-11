@@ -36,55 +36,6 @@
     </div>
   </section>
 
-  <!-- Section 2: กล่องข้อความสำหรับโพสต์ Facebook -->
-  <section class="card-window summary-window" aria-labelledby="summary-heading">
-    <div class="card-titlebar">
-      <div class="summary-info">
-        <h2 id="summary-heading" class="section-title">
-          <i class="fa-brands fa-facebook" aria-hidden="true"></i>
-          <span>ข้อความสำหรับโพสต์ Facebook</span>
-        </h2>
-        @if (!loading()) {
-        <span class="count-badge">พบ {{ stats().gameCount }} เกม ({{ stats().translatorCount }} ทีมแปล)</span>
-        }
-      </div>
-    </div>
-
-    <div class="summary-body">
-      @if (loading()) {
-      <div class="loading-state">
-        <i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i>
-        <span>กำลังโหลดข้อมูลเกม...</span>
-      </div>
-      } @else {
-      <textarea #summaryTextarea class="admin-input summary-textarea" readonly [value]="postSummaryText()" rows="14"
-        aria-label="ข้อความสรุปสำหรับโพสต์ Facebook"></textarea>
-
-      <div class="bottom-actions">
-        <button type="button" class="button comment-btn mr-2" [class.comment-btn--success]="copiedCommentLink()"
-          (click)="copyCommentLink()" title="คัดลอกลิงก์ https://thairomdb.pages.dev ไปวางในคอมเมนต์แรก">
-          @if (copiedCommentLink()) {
-          <i class="fa-solid fa-check" aria-hidden="true"></i>
-          <span>คัดลอกลิงก์แล้ว!</span>
-          } @else {
-          <i class="fa-solid fa-link" aria-hidden="true"></i>
-          <span>คัดลอกลิงก์คอมเมนต์</span>
-          }
-        </button>
-        <button type="button" class="button copy-btn" [class.copy-btn--success]="copied()" (click)="copyText()">
-          @if (copied()) {
-          <i class="fa-solid fa-check" aria-hidden="true"></i>
-          <span>คัดลอกเรียบร้อย!</span>
-          } @else {
-          <i class="fa-regular fa-copy" aria-hidden="true"></i>
-          <span>คัดลอกข้อความ</span>
-          }
-        </button>
-      </div>
-      }
-    </div>
-  </section>
-
   <!-- Section 3: รูปภาพรวมปกเกม (Cover Image Collage) -->
   <section class="card-window image-window" aria-labelledby="image-heading">
     <div class="card-titlebar">
@@ -252,6 +203,57 @@
       }
     </div>
   </section>
+
+  <!-- Section 2: กล่องข้อความสำหรับโพสต์ Facebook -->
+  <section class="card-window summary-window" aria-labelledby="summary-heading">
+    <div class="card-titlebar">
+      <div class="summary-info">
+        <h2 id="summary-heading" class="section-title">
+          <i class="fa-brands fa-facebook" aria-hidden="true"></i>
+          <span>ข้อความสำหรับโพสต์ Facebook</span>
+        </h2>
+        @if (!loading()) {
+        <span class="count-badge">พบ {{ stats().gameCount }} เกม ({{ stats().translatorCount }} ทีมแปล)</span>
+        }
+      </div>
+    </div>
+
+    <div class="summary-body">
+      @if (loading()) {
+      <div class="loading-state">
+        <i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i>
+        <span>กำลังโหลดข้อมูลเกม...</span>
+      </div>
+      } @else {
+      <textarea #summaryTextarea class="admin-input summary-textarea" readonly [value]="postSummaryText()" rows="14"
+        aria-label="ข้อความสรุปสำหรับโพสต์ Facebook"></textarea>
+
+      <div class="bottom-actions">
+        <button type="button" class="button comment-btn mr-2" [class.comment-btn--success]="copiedCommentLink()"
+          (click)="copyCommentLink()" title="คัดลอกลิงก์ https://thairomdb.pages.dev ไปวางในคอมเมนต์แรก">
+          @if (copiedCommentLink()) {
+          <i class="fa-solid fa-check" aria-hidden="true"></i>
+          <span>คัดลอกลิงก์แล้ว!</span>
+          } @else {
+          <i class="fa-solid fa-link" aria-hidden="true"></i>
+          <span>คัดลอกลิงก์คอมเมนต์</span>
+          }
+        </button>
+        <button type="button" class="button copy-btn" [class.copy-btn--success]="copied()" (click)="copyText()">
+          @if (copied()) {
+          <i class="fa-solid fa-check" aria-hidden="true"></i>
+          <span>คัดลอกเรียบร้อย!</span>
+          } @else {
+          <i class="fa-regular fa-copy" aria-hidden="true"></i>
+          <span>คัดลอกข้อความ</span>
+          }
+        </button>
+      </div>
+      }
+    </div>
+  </section>
+
+
 </main>
 
 @if (cropperOpen() && rawBlob()) {

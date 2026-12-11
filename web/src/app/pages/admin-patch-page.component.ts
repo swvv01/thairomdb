@@ -48,6 +48,7 @@ export class AdminPatchPageComponent implements OnInit, AfterViewInit {
   @ViewChild('patchToolInput') private patchToolInput?: ElementRef<HTMLInputElement>;
   @ViewChild('patchFileUrlInput') private patchFileUrlInput?: ElementRef<HTMLInputElement>;
   @ViewChild('updateDateInput') private updateDateInput?: ElementRef<HTMLInputElement>;
+  @ViewChild('fbPostTextarea') private fbPostTextarea?: ElementRef<HTMLTextAreaElement>;
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly fb = inject(FormBuilder);
@@ -1087,6 +1088,14 @@ export class AdminPatchPageComponent implements OnInit, AfterViewInit {
     this.fbPostModels = this.modToolScanner.getSavedModels?.() ?? [...DEFAULT_GEMINI_MODELS];
     this.fbPostModel = this.modToolScanner.getSelectedModel?.('gemini-3.5-flash-lite') ?? 'gemini-3.5-flash-lite';
     this.fbPostDialogOpen = true;
+    this.cdr.detectChanges();
+    const textareaEl = this.fbPostTextarea?.nativeElement;
+    if (textareaEl) {
+      textareaEl.focus();
+      if (this.fbPostText) {
+        textareaEl.select();
+      }
+    }
   }
 
   protected closeFbPostDialog(): void {

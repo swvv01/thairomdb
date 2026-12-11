@@ -140,13 +140,15 @@ export class PatchRepository {
     }
   }
 
-  async quickUpdateVersion(id: string, patchVersion: string, updateDate: string, haveUpdateFlag: boolean): Promise<void> {
+  async quickUpdateVersion(id: string, patchVersion: string, updateDate: string | null, haveUpdateFlag: boolean): Promise<void> {
     try {
       const updates: Record<string, unknown> = {
         [`${this.patches}/${id}/patchVersion`]: patchVersion.trim(),
-        [`${this.patches}/${id}/updateDate`]: updateDate,
         [`${this.patches}/${id}/haveUpdateFlag`]: haveUpdateFlag === true
       };
+      if (updateDate) {
+        updates[`${this.patches}/${id}/updateDate`] = updateDate;
+      }
       await update(ref(this.database), updates);
     } catch (error) {
       if (this.isPermissionDenied(error)) {

@@ -2005,5 +2005,44 @@ describe('AdminPatchPageComponent - Quick Tags', () => {
       expect(comp.fbPostModel).toBe('gemini-3.5-flash-lite');
       expect(modelSelect?.value).toBe('gemini-3.5-flash-lite');
     });
+
+    it('orders textarea before model select before API key input and focuses textarea on open', () => {
+      fixture.detectChanges();
+      comp.openFbPostDialog();
+      fixture.detectChanges();
+
+      const dialog: HTMLElement | null = fixture.nativeElement.querySelector('.fb-post-dialog');
+      const textarea: HTMLTextAreaElement | null = fixture.nativeElement.querySelector('#fb-post-textarea');
+      const modelSelect: HTMLSelectElement | null = fixture.nativeElement.querySelector('#fb-post-model-select');
+      const apiKeyInput: HTMLInputElement | null = fixture.nativeElement.querySelector('#fb-post-api-key-input');
+
+      expect(dialog).toBeTruthy();
+      expect(textarea).toBeTruthy();
+      expect(modelSelect).toBeTruthy();
+      expect(apiKeyInput).toBeTruthy();
+      expect(document.activeElement).toBe(textarea);
+
+      const html = dialog?.innerHTML ?? '';
+      const textareaPos = html.indexOf('id="fb-post-textarea"');
+      const modelPos = html.indexOf('id="fb-post-model-select"');
+      const apiKeyPos = html.indexOf('id="fb-post-api-key-input"');
+      expect(textareaPos).toBeLessThan(modelPos);
+      expect(modelPos).toBeLessThan(apiKeyPos);
+    });
+
+    it('renders top-right close button in FB post popup and closes dialog on click', () => {
+      fixture.detectChanges();
+      comp.openFbPostDialog();
+      fixture.detectChanges();
+
+      const closeBtn: HTMLButtonElement | null = fixture.nativeElement.querySelector('.fb-post-dialog-close');
+      expect(closeBtn).toBeTruthy();
+
+      closeBtn?.click();
+      fixture.detectChanges();
+
+      expect(comp.fbPostDialogOpen).toBeFalse();
+      expect(fixture.nativeElement.querySelector('.fb-post-dialog')).toBeNull();
+    });
   });
 });

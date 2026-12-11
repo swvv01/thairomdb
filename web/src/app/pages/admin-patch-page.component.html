@@ -402,40 +402,35 @@
   }
 
   @if (fbPostDialogOpen) {
-  <div class="admin-dialog-backdrop system-dialog-backdrop" role="presentation" (click)="closeFbPostDialog()">
+  <div class="admin-dialog-backdrop system-dialog-backdrop fb-post-dialog-backdrop" role="presentation" (click)="closeFbPostDialog()">
     <section class="admin-dialog system-dialog fb-post-dialog" role="dialog" aria-modal="true"
       aria-labelledby="fb-post-dialog-title" (click)="$event.stopPropagation()">
-      <h2 id="fb-post-dialog-title"><i class="fa-solid fa-wand-magic-sparkles mr-2" aria-hidden="true"></i>วางข้อความจาก Facebook Post</h2>
-
-      <div class="mt-3">
-        <label for="fb-post-api-key-input" class="block font-bold mb-1">
-          <i class="fa-solid fa-key mr-1" aria-hidden="true"></i>Gemini API Key (ไม่บังคับ - เว้นว่างเพื่อใช้ค่าจาก Worker)
-        </label>
-        <div class="flex flex-wrap gap-2">
-          <input id="fb-post-api-key-input" class="admin-input flex-1 min-w-[12rem]"
-            [type]="showFbPostApiKey ? 'text' : 'password'" [value]="fbPostApiKey"
-            (input)="onFbPostApiKeyChange($any($event.target).value)"
-            placeholder="ใส่ AIza... เพื่อใช้แทนคีย์หลักของ Worker" autocomplete="off"
-            [disabled]="parsingFbPost" />
-          <button type="button" class="border px-3 py-2 font-bold button" (click)="toggleShowFbPostApiKey()"
-            [attr.aria-label]="showFbPostApiKey ? 'ซ่อน API Key' : 'แสดง API Key'"
-            [title]="showFbPostApiKey ? 'ซ่อน API Key' : 'แสดง API Key'">
-            <i class="fa-solid" [class.fa-eye]="!showFbPostApiKey" [class.fa-eye-slash]="showFbPostApiKey"
-              aria-hidden="true"></i>
-          </button>
-          @if (fbPostApiKey) {
-          <button type="button" class="border px-3 py-2 font-bold button" (click)="clearFbPostApiKey()"
-            [disabled]="parsingFbPost">ล้างคีย์</button>
-          }
-        </div>
+      <div class="fb-post-dialog-header">
+        <h2 id="fb-post-dialog-title"><i class="fa-solid fa-wand-magic-sparkles mr-2" aria-hidden="true"></i>วางข้อความจาก Facebook Post</h2>
+        <button type="button" class="fb-post-dialog-close button" (click)="closeFbPostDialog()"
+          [disabled]="parsingFbPost || loadingFbPostModels" aria-label="ปิด" title="ปิด">
+          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        </button>
       </div>
+
+      <div class="mt-3 flex flex-wrap items-center gap-2">
+        <button class="border px-3 py-2 font-bold button" type="button" (click)="pasteFbPostFromClipboard()"
+          [disabled]="pastingFbPost || parsingFbPost">
+          <i class="fa-regular fa-clipboard mr-1" aria-hidden="true"></i>{{ pastingFbPost ? 'กำลังวาง…' : 'วางจาก Clipboard' }}
+        </button>
+      </div>
+      <label class="mt-3 block font-bold" for="fb-post-textarea">ข้อความจากโพสต์ทีมแปล</label>
+      <textarea #fbPostTextarea id="fb-post-textarea" class="admin-input fb-post-textarea" rows="6"
+        placeholder="วางข้อความจากโพสต์ Facebook ของทีมแปลที่นี่..."
+        [value]="fbPostText" (input)="fbPostText = $any($event.target).value"
+        [disabled]="parsingFbPost"></textarea>
 
       <div class="mt-3">
         <label for="fb-post-model-select" class="block font-bold mb-1">
           <i class="fa-solid fa-microchip mr-1" aria-hidden="true"></i>โมเดล Gemini
         </label>
-        <div class="flex flex-wrap gap-2">
-          <select id="fb-post-model-select" class="admin-input flex-1 min-w-[12rem]"
+        <div class="fb-post-field-row">
+          <select id="fb-post-model-select" class="admin-input fb-post-field-input"
             (change)="onFbPostModelChange($any($event.target).value)"
             [disabled]="parsingFbPost || loadingFbPostModels">
             @for (m of fbPostModels; track m.id) {
@@ -450,17 +445,31 @@
         </div>
       </div>
 
-      <div class="mt-3 flex flex-wrap items-center gap-2">
-        <button class="border px-3 py-2 font-bold button" type="button" (click)="pasteFbPostFromClipboard()"
-          [disabled]="pastingFbPost || parsingFbPost">
-          <i class="fa-regular fa-clipboard mr-1" aria-hidden="true"></i>{{ pastingFbPost ? 'กำลังวาง…' : 'วางจาก Clipboard' }}
-        </button>
+      <div class="mt-3">
+        <label for="fb-post-api-key-input" class="block font-bold mb-1">
+          <i class="fa-solid fa-key mr-1" aria-hidden="true"></i>Gemini API Key (ไม่บังคับ - เว้นว่างเพื่อใช้ค่าจาก Worker)
+        </label>
+        <div class="fb-post-field-row">
+          <input id="fb-post-api-key-input" class="admin-input fb-post-field-input"
+            [type]="showFbPostApiKey ? 'text' : 'password'" [value]="fbPostApiKey"
+            (input)="onFbPostApiKeyChange($any($event.target).value)"
+            placeholder="ใส่ AIza... เพื่อใช้แทนคีย์หลักของ Worker" autocomplete="off"
+            [disabled]="parsingFbPost" />
+          <div class="fb-post-field-actions">
+            <button type="button" class="border px-3 py-2 font-bold button" (click)="toggleShowFbPostApiKey()"
+              [attr.aria-label]="showFbPostApiKey ? 'ซ่อน API Key' : 'แสดง API Key'"
+              [title]="showFbPostApiKey ? 'ซ่อน API Key' : 'แสดง API Key'">
+              <i class="fa-solid" [class.fa-eye]="!showFbPostApiKey" [class.fa-eye-slash]="showFbPostApiKey"
+                aria-hidden="true"></i>
+            </button>
+            @if (fbPostApiKey) {
+            <button type="button" class="border px-3 py-2 font-bold button" (click)="clearFbPostApiKey()"
+              [disabled]="parsingFbPost">ล้างคีย์</button>
+            }
+          </div>
+        </div>
       </div>
-      <label class="mt-3 block font-bold" for="fb-post-textarea">ข้อความจากโพสต์ทีมแปล</label>
-      <textarea id="fb-post-textarea" class="admin-input fb-post-textarea" rows="6"
-        placeholder="วางข้อความจากโพสต์ Facebook ของทีมแปลที่นี่..."
-        [value]="fbPostText" (input)="fbPostText = $any($event.target).value"
-        [disabled]="parsingFbPost"></textarea>
+
       <div class="mt-5 flex flex-wrap gap-2">
         <button class="px-4 py-2 font-bold disabled:opacity-50 button btn-primary" type="button"
           (click)="analyzeFbPost()" [disabled]="parsingFbPost || !fbPostText.trim()" [attr.aria-busy]="parsingFbPost">

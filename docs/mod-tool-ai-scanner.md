@@ -8,12 +8,13 @@
 
 ```text
 [หน้า Admin /scanner] (สแกนทีละทีม, Direct JSON เท่านั้น)
-   ├── POST /api/admin/scan-mod-tool   ──▶ [r2-worker] ──▶ ดึง JSON / JS / MJS ของเว็บทีมแปล
+   ├── POST /api/admin/scan-mod-tool   ──▶ [r2-worker] ──▶ ดึง JSON / JS / MJS / Supabase ของเว็บทีมแปล
    │                                                       └── กรอง (filterEquals/filterNotEquals) + เรียง (sortBy) + ตัด maxGames
    ├── POST /api/admin/proxy-image     ──▶ [r2-worker] ──▶ ดึงรูปปกหลีกเลี่ยง CORS
-   └── กดปุ่ม Add / อัปเดตเลย / Up-to-date
-         ├── Add: เปิดแท็บใหม่ #/add?prefill=<token> (เติมทีม, เกม, เครื่อง, เวอร์ชัน, ปก, patchTool, updateDate)
-         ├── อัปเดตเลย: อัปเดต patchVersion, updateDate, haveUpdateFlag ลง Firebase RTDB (ไม่ Sync Edge อัตโนมัติ)
+   └── กดปุ่ม Add / อัปเดตเลย / อัปเดตเงียบ / Up-to-date
+         ├── Add: เปิดแท็บใหม่ #/add?prefill=<token> (เมื่อบันทึกสำเร็จ จะย้ายการ์ดไปแท็บ Up-to-date อัตโนมัติ)
+         ├── อัปเดตเลย: อัปเดต patchVersion, updateDate, haveUpdateFlag=true ลง RTDB แล้วย้ายไป Up-to-date
+         ├── อัปเดตเงียบ: อัปเดตเฉพาะ patchVersion + haveUpdateFlag=false (คง updateDate เดิม) แล้วย้ายไป Up-to-date
          └── Up-to-date / Up-to-date ทั้งหมด: บันทึกเวอร์ชันล่าสุดลง localStorage (สูงสุด 200 รายการ)
 
 [หน้า Admin /add] (ตัวช่วยวิเคราะห์โพสต์ Facebook)
@@ -59,7 +60,7 @@
 | `enabled` | `boolean` | ไม่ | เปิดใช้งานเป็นค่าเริ่มต้นหรือไม่ (ค่าเริ่มต้น `true`) |
 | `scanUrl` | `string` | ไม่ | URL เฉพาะสำหรับสแกน หากต้องการใช้แทน `translator.modTool` (เช่น ชี้ตรงไปยังไฟล์ `.json`) |
 | `maxContentChars` | `number` | ไม่ | จำกัดจำนวนตัวอักษรของเนื้อหาเว็บเฉพาะทีมนี้ (`0` = สูงสุด 380,000; หากไม่ระบุจะใช้ค่าจากหน้าเว็บ Default `25,000`) |
-| `maxGames` | `number` | ไม่ | จำกัดจำนวนเกมสูงสุดเฉพาะทีมนี้ (`0` = ทั้งหมด; หากไม่ระบุจะใช้ค่าจากหน้าเว็บ Default `10`) |
+| `maxGames` | `number` | ไม่ | จำกัดจำนวนเกมสูงสุดเฉพาะทีมนี้ (`0` = ทั้งหมด; หากไม่ระบุจะใช้ค่าจากหน้าเว็บ Default `5`) |
 | `sortBy` | `string` | ไม่ | ชื่อฟิลด์ใน JSON สำหรับเรียงลำดับรายการก่อนตัด `maxGames` (รองรับวันที่, ตัวเลข, ข้อความ) |
 | `sortDirection` | `'asc' \| 'desc'` | ไม่ | ทิศทางการเรียงลำดับ (ค่าเริ่มต้น `'desc'`) |
 | `includeFields` | `string[]` | ไม่ | รายชื่อฟิลด์ใน JSON ที่ต้องการเก็บไว้เท่านั้น (ตัดฟิลด์อื่นออกทั้งหมด) |
@@ -84,6 +85,7 @@
 | `happy2you.net` | `https://happy2you.net/api/games` | `updated_at` / `desc` | `directJson: true`, `filterEquals: { status: 'published' }`, `descriptionMarkers: ['รายละเอียดการแปล', 'Note :']` | ดึงตรงจาก `/api/games`, กรองเฉพาะ `status === 'published'`, ใช้ `v` + `current_version` + เนื้อหาหลังหัวข้อรายละเอียดแพตช์, แปลง `PS` -> `PSX`, `NES` -> `FC`, `WII` -> `Wii`, และผูก `patchTool` ด้วย `{slug}` |
 | `TaLubGameThai` | `https://talub-game-thai.pages.dev/catalog-index.js` | `effectiveUpdatedAt` / `desc` | `directJson: true`, `filterNotEquals: { platform: 'switch' }`, `stripNoteVersionPrefix: true`, `platformMap: TALUBGAMETHAI_PLATFORM_MAP` | ดึง `GAME_CATALOG` จับคู่ `note` จาก `GAME_UPDATES` ตาม `slug`, ข้ามเครื่อง `switch`, ตัดคำนำหน้าเวอร์ชันใน `note`, แปลง `snes` -> `SFC`, `ps1` -> `PSX`, และผูก `patchTool` เป็น `game.html?game={slug}` |
 | `PlaeGameKao` | `https://thai-patch-library.windswitchnsp.chatgpt.site/plaegamekao/catalog.mjs` | `date` / `desc` | `directJson: true`, `stripTitleThaiSubtitle: true`, `extractVersionOnly: true`, `coverUrlReplace` | ดึงจาก `export default [...]`, ตัดชื่อไทยหลัง `—`, แยกเฉพาะ `vX.Y.Z`, ไม่ส่ง `patchTool`, แปลง `"Nintendo DSi / 3DS"` -> `NDS`, และแทนที่รูปปกจาก GitHub เดิมเป็น `/library/` |
+| `murphy-th` | `https://www.murphy-th.com/` | ตาม `displayOrder` | `directJson: true`, `platformMap: MURPHY_TH_PLATFORM_MAP` | Worker อ่าน public `anonKey` จาก `assets/supabase-config.js` ไปดึง Supabase `admin_catalog`, เรียงตาม `displayOrder`, ข้าม `hidden` / `translating` / `PC` / `Java Mobile`, ตัด tag สี `[[color:...]]` ใน `summary`, และไม่ส่ง `patchTool` |
 
 ตัวอย่างโค้ดใน [mod-tool-scanner.service.ts](file:///d:/me/rom_collector/web/src/app/services/mod-tool-scanner.service.ts):
 
@@ -142,14 +144,15 @@ export const SUPPORTED_MOD_TOOL_PROFILES: readonly ModToolTranslatorProfile[] = 
 
 ## 5. เงื่อนไขการทำงานและข้อควรรู้
 
-- **โหมด `directJson` (ไม่ใช้ Gemini AI):** หน้า `/scanner` ทำงานแบบ Direct ทั้งหมด โดย Worker รองรับ JSON API, ไฟล์ `.js` (`window.GAME_CATALOG` + `window.GAME_UPDATES`) และ `.mjs` (`export default [...]`) ด้วย `extractBalancedJsonArray()` + `JSON.parse()` (ไม่ใช้ `eval`) พร้อมกรอง/เรียง/คัดฟิลด์และคง `\n` ไว้ให้ฝั่งเว็บแปลงโดยตรง
-- **ตัวเลือกจำนวนเกม, แสดงวันที่บนการ์ด และโฟกัสแท็บหลังสแกน:** ช่องจำนวนเกมสูงสุดต่อเว็บมีตัวเลือก `5`, `10` (ค่าเริ่มต้น), `20`, `ทั้งหมด (0)`; บนการ์ดแสดง `อัปเดตเมื่อ: yyyy-MM-dd HH:mm` (Local Time); และหลังสแกนเสร็จ (ไม่มี error/abort) จะสลับกลับมาที่แท็บ **ใหม่ + อัปเดต** เสมอ (นำส่วน `ประวัติการสแกนรายทีม` ออกแล้ว)
+- **โหมด `directJson` (ไม่ใช้ Gemini AI):** หน้า `/scanner` ทำงานแบบ Direct ทั้งหมด โดย Worker รองรับ JSON API, ไฟล์ `.js` (`window.GAME_CATALOG` + `window.GAME_UPDATES`), `.mjs` (`export default [...]`) ด้วย `extractBalancedJsonArray()` + `JSON.parse()` (ไม่ใช้ `eval`) และเว็บ Supabase (`fetchSupabaseAdminCatalog()` อ่าน public `anonKey` จาก `assets/supabase-config.js` แบบไดนามิกโดยไม่ hardcode คีย์) พร้อมกรอง/เรียง/คัดฟิลด์และคง `\n` ไว้ให้ฝั่งเว็บแปลงโดยตรง
+- **ตัวเลือกจำนวนเกม, แสดงวันที่บนการ์ด และโฟกัสแท็บหลังสแกน:** ช่องจำนวนเกมสูงสุดต่อเว็บมีตัวเลือก `5` (ค่าเริ่มต้น), `10`, `20`, `ทั้งหมด (0)`; บนการ์ดแสดง `อัปเดตเมื่อ: yyyy-MM-dd HH:mm` (Local Time); และหลังสแกนเสร็จ (ไม่มี error/abort) จะสลับกลับมาที่แท็บ **ใหม่ + อัปเดต** เสมอ (นำส่วน `ประวัติการสแกนรายทีม` ออกแล้ว)
 - **Update Date Mode (`/scanner`) และปุ่ม `เมื่อวาน` (`/add`):**
   - Dropdown **Update Date** ใช้ร่วมกันทั้งปุ่ม `Add` และ `อัปเดตเลย` (`source` = ตามวันที่อัปเดตของเว็บ/fallback ปัจจุบัน, `now` = ปัจจุบัน, `yesterday` = เมื่อวาน `23:59`, `tomorrow` = พรุ่งนี้ `00:00`)
   - หน้า `/add` มีปุ่มลัดสำหรับ `#update-date-input` เรียงเป็น `ตอนนี้` | `พรุ่งนี้` (`00:00`) | `เมื่อวาน` (`23:59`)
 - **การตัดข้อความหลังหัวข้อ (`extractDescriptionAfterMarkers`):** ห้ามใส่ `-` ใน regex ตัดคำนำหน้าหลังหัวข้อ (ใช้ `^[\s:：]+`) เพื่อไม่ให้เครื่องหมาย `- ` ของ bullet แรกหายไป
 - **แยกช่อง Version และ Description บนการ์ด:** การ์ดทุกทีมแปลแยกเป็นช่อง `Version` (`<input>`) และ `รายละเอียดแพตช์` (`<textarea>`) พร้อมปุ่ม **ล้างรายละเอียด** แล้วรวมเป็น `version\ndescription` (หรือเฉพาะ `version` หากล้างรายละเอียด) ตอนกด `Add` หรือ `อัปเดตเลย`
-- **แท็บและการติดตาม Up-to-date:** แสดง 5 แท็บ (`ใหม่ + อัปเดต` -> `ใหม่` -> `อัปเดต` -> `Up-to-date` -> `ทั้งหมด`) พร้อมปุ่ม **Up-to-date ทั้งหมด** โดยจำประวัติ Up-to-date สูงสุด 200 รายการล่าสุด; หากเว็บอัปเดตเวอร์ชันใหม่ เกมนั้นจะเด้งกลับมาที่แท็บ **อัปเดต** อัตโนมัติ
+- **แท็บและการติดตาม Up-to-date:** แสดง 5 แท็บ (`ใหม่ + อัปเดต` -> `ใหม่` -> `อัปเดต` -> `Up-to-date` -> `ทั้งหมด`) พร้อมปุ่ม **Up-to-date ทั้งหมด** โดยจำประวัติ Up-to-date สูงสุด 200 รายการล่าสุด; เมื่อบันทึก `/add` สำเร็จ (รับสัญญาณผ่าน `window:storage`) หรือกด **อัปเดตเลย** / **อัปเดตเงียบ** สำเร็จ การ์ดจะย้ายไปแท็บ **Up-to-date** อัตโนมัติ (โดยหน้าจอยังคงอยู่แท็บเดิม) และหากเว็บอัปเดตเวอร์ชันใหม่ เกมนั้นจะเด้งกลับมาที่แท็บ **อัปเดต** อัตโนมัติ
+- **ปุ่ม `อัปเดตเงียบ`:** ใช้เมื่อต้องการแก้/เติม `patchVersion` ใน RTDB โดยไม่ดันเกมขึ้นหน้าแรก (`quickUpdateVersion` รับ `updateDate = null` เพื่อคงวันที่เดิม และตั้ง `haveUpdateFlag = false`)
 - **การเทียบชื่อเกมแบบตัดอักขระพิเศษ (`normalizeGameTitleKey`):** นอกจากตัด Latin diacritics (`\u0300-\u036f`) แล้ว ระบบตัดอักขระพิเศษและช่องว่างด้วย `/[^\p{L}\p{M}\p{N}]+/gu` (คง `\p{M}` ไว้เพื่อไม่ให้สระบน/ล่างและวรรณยุกต์ภาษาไทยหาย)
 - **การโหลดรูปปกในแท็บ `/add?prefill=...` ที่เปิดใหม่:** ต้องรอ `await auth.authStateReady()` ก่อนดึง ID Token (ป้องกัน `currentUser` เป็น `null` ช่วงกู้เซสชันแท็บใหม่) และพัก `Blob` ไว้โหลดใน `ngAfterViewInit()` หาก `@ViewChild(CoverInputComponent)` ยังไม่พร้อม
 - **การตรวจจับเกมอัปเดตเวอร์ชัน:** ระบบเทียบเฉพาะบรรทัดแรกของ `patchVersion` (ตัด `v` / `V` / `Ver.` / ช่องว่างออก) และจะขึ้นการ์ดอัปเดตเฉพาะเมื่อเลขเวอร์ชันไม่ตรงกับ DB (หรือเปลี่ยนจากเวอร์ชันที่เคยกด Up-to-date ไว้)

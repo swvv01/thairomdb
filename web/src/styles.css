@@ -807,7 +807,8 @@ body[data-theme='classic-blue'] .pagination__current {
   h4,
   h5,
   h6,
-  strong {
+  strong,
+  .highlight {
     color: var(--color-highlight);
   }
 
