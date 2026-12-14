@@ -1,4 +1,4 @@
-@if (gridModeService.activeGridMode()) {
+@if (gridModeService.activeGridMode() && !forceCardMode) {
 <section class="pinterest-masonry-container w-full" aria-label="Game patch cards grid">
   <div class="pinterest-masonry-grid">
     @for (col of masonryColumns(); track $index) {
@@ -44,7 +44,7 @@
   </div>
 </section>
 } @else {
-<section class="patch-card-container w-full" aria-label="Game patch cards">
+<section class="patch-card-container w-full" [class.patch-card-container--full]="forceCardMode" aria-label="Game patch cards">
   @for (patch of patches; track patch.id; let index = $index) {
   <ng-container
     *ngTemplateOutlet="patchCard; context: { patch: patch, priorityImage: index === 0, inDialog: false }"></ng-container>
@@ -96,6 +96,13 @@
               <i [class]="libraryService.isInLibrary(patch.id) ? 'fa-solid fa-bookmark' : 'fa-regular fa-bookmark'"
                 aria-hidden="true"></i>
             </button>
+            <button type="button" class="button patch-card__action-btn patch-card__action-btn--share"
+              [disabled]="sharingPatchId() === patch.id"
+              [attr.aria-label]="'แชร์เกม ' + patch.gameTitle"
+              title="แชร์"
+              (click)="sharePatch(patch)">
+              <i class="fa-solid fa-share-nodes" aria-hidden="true"></i>
+            </button>
             @if (canEdit) {
             <a class="button btn-primary patch-card__action-btn patch-card__action-btn--edit"
               [routerLink]="['/add', patch.id]" target="_blank" rel="noopener noreferrer" aria-label="แก้ไข"
@@ -139,6 +146,13 @@
           <i [class]="libraryService.isInLibrary(patch.id) ? 'fa-solid fa-bookmark' : 'fa-regular fa-bookmark'"
             aria-hidden="true"></i>
         </button>
+        <button type="button" class="button patch-card__action-btn patch-card__action-btn--share"
+          [disabled]="sharingPatchId() === patch.id"
+          [attr.aria-label]="'แชร์เกม ' + patch.gameTitle"
+          title="แชร์"
+          (click)="sharePatch(patch)">
+          <i class="fa-solid fa-share-nodes" aria-hidden="true"></i>
+        </button>
         @if (canEdit) {
         <a class="button btn-primary patch-card__action-btn patch-card__action-btn--edit"
           [routerLink]="['/add', patch.id]" target="_blank" rel="noopener noreferrer" aria-label="แก้ไข" title="แก้ไข">
@@ -151,7 +165,8 @@
 
       <!-- Desktop Title Block -->
       <div class="patch-card__title patch-card__title--desktop">
-        <span class="patch-card__title-text">{{ patch.gameTitle }}</span>
+        <a class="patch-card__title-text patch-card__title-link" [routerLink]="['/game', patch.id]"
+          (click)="closeDetailModal()">{{ patch.gameTitle }}</a>
 
         @if (!inDialog) {
         @if (patch.haveUpdateFlag) {
@@ -166,7 +181,8 @@
 
       <!-- Mobile Title Block -->
       <div class="patch-card__title patch-card__title--mobile">
-        <span class="patch-card__title-text">{{ patch.gameTitle }}</span>
+        <a class="patch-card__title-text patch-card__title-link" [routerLink]="['/game', patch.id]"
+          (click)="closeDetailModal()">{{ patch.gameTitle }}</a>
 
         @if (!inDialog) {
         <span class="patch-card__mobile-by">
@@ -300,6 +316,13 @@
           (click)="toggleLibrary(detailPatch)">
           <i [class]="libraryService.isInLibrary(detailPatch.id) ? 'fa-solid fa-bookmark' : 'fa-regular fa-bookmark'"
             aria-hidden="true"></i>
+        </button>
+        <button type="button" class="button patch-card__action-btn patch-card__action-btn--share"
+          [disabled]="sharingPatchId() === detailPatch.id"
+          [attr.aria-label]="'แชร์เกม ' + detailPatch.gameTitle"
+          title="แชร์"
+          (click)="sharePatch(detailPatch)">
+          <i class="fa-solid fa-share-nodes" aria-hidden="true"></i>
         </button>
         @if (canEdit) {
         <a class="button btn-primary patch-card__action-btn patch-card__action-btn--edit"

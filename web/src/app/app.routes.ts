@@ -36,6 +36,11 @@ export const routes: Routes = [
   { path: 'tag/:slug', component: BrowsePageComponent, data: { browseKind: 'tag' }, canActivate: [maintenanceGuard] },
   { path: 'rom', component: BrowsePageComponent, data: { browseKind: 'rom' }, canActivate: [maintenanceGuard] },
   { path: 'port', component: BrowsePageComponent, data: { browseKind: 'port' }, canActivate: [maintenanceGuard] },
+  {
+    path: 'game/:gameid',
+    loadComponent: () => import('./pages/game-detail-page.component').then(m => m.GameDetailPageComponent),
+    canActivate: [maintenanceGuard]
+  },
   { path: 'walkthrough', component: BrowsePageComponent, data: { browseKind: 'walkthrough' }, canActivate: [maintenanceGuard] },
   { path: 'guide', redirectTo: 'walkthrough', pathMatch: 'full' },
   { path: 'library', component: BrowsePageComponent, data: { browseKind: 'library' }, canActivate: [maintenanceGuard] },

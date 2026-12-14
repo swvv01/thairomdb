@@ -61,28 +61,33 @@ export class PatchRepository {
         return { data: patches, isSameAsLocal: false };
       })
     )).pipe(
-      map((rows) => rows.map((row) => ({
-        id: String(row['id']),
-        updateDate: String(row['updateDate'] ?? ''),
-        haveUpdateFlag: row['haveUpdateFlag'] === true,
-        patchVersion: String(row['patchVersion'] ?? ''),
-        playTime: typeof row['playTime'] === 'number' ? row['playTime'] : null,
-        playTimeFull: typeof row['playTimeFull'] === 'number' ? row['playTimeFull'] : null,
-        gameTitle: String(row['gameTitle'] ?? ''),
-        system: String(row['system'] ?? ''),
-        translatorId: String(row['translatorId'] ?? ''),
-        translatedBy: String(row['translatedBy'] ?? ''),
-        patchTool: String(row['patchTool'] ?? ''),
-        tags: Array.isArray(row['tags']) ? row['tags'].map(String) : [],
-        coverUrl: String(row['coverUrl'] ?? ''),
-        patchFileUrl: String(row['patchFileUrl'] ?? ''),
-        patchedRomUrl: String(row['patchedRomUrl'] ?? ''),
-        referenceText: String(row['referenceText'] ?? ''),
-        referenceUrl: String(row['referenceUrl'] ?? ''),
-        walkthroughUrl: String(row['walkthroughUrl'] ?? '')
-      }))),
+      map((rows) => rows.map((row) => this.normalizePatchRow(row, String(row['id'])))),
       catchError(() => throwError(() => new RepositoryError('ไม่สามารถโหลดรายการแพตช์ได้', 'read')))
     );
+  }
+
+  private normalizePatchRow(row: Patch | Record<string, unknown>, id: string): Patch {
+    const r = row as Record<string, unknown>;
+    return {
+      id,
+      updateDate: String(r['updateDate'] ?? ''),
+      haveUpdateFlag: r['haveUpdateFlag'] === true,
+      patchVersion: String(r['patchVersion'] ?? ''),
+      playTime: typeof r['playTime'] === 'number' ? r['playTime'] : null,
+      playTimeFull: typeof r['playTimeFull'] === 'number' ? r['playTimeFull'] : null,
+      gameTitle: String(r['gameTitle'] ?? ''),
+      system: String(r['system'] ?? ''),
+      translatorId: String(r['translatorId'] ?? ''),
+      translatedBy: String(r['translatedBy'] ?? ''),
+      patchTool: String(r['patchTool'] ?? ''),
+      tags: Array.isArray(r['tags']) ? r['tags'].map(String) : [],
+      coverUrl: String(r['coverUrl'] ?? ''),
+      patchFileUrl: String(r['patchFileUrl'] ?? ''),
+      patchedRomUrl: String(r['patchedRomUrl'] ?? ''),
+      referenceText: String(r['referenceText'] ?? ''),
+      referenceUrl: String(r['referenceUrl'] ?? ''),
+      walkthroughUrl: String(r['walkthroughUrl'] ?? '')
+    };
   }
 
   clearCache(): void { this.patchCache.clear(); }
@@ -92,7 +97,7 @@ export class PatchRepository {
       const snapshot = await get(ref(this.database, `${this.patches}/${id}`));
       if (!snapshot.exists()) return undefined;
       const row = snapshot.val() as Record<string, unknown>;
-      return { ...row, id, haveUpdateFlag: row['haveUpdateFlag'] === true } as Patch;
+      return this.normalizePatchRow(row, id);
     } catch {
       // Offline fallback: check from cached list
       const cached = await new Promise<Patch | undefined>((resolve) => {

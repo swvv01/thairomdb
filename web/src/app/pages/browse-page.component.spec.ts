@@ -458,6 +458,30 @@ describe('BrowsePageComponent - Load More Functionality', () => {
     expect(window.localStorage.getItem(BrowsePageComponent.viewModeStorageKey)).toBe('page');
     expect(fixture.nativeElement.querySelector('.mode-toggle-link').textContent).toContain('สลับไปโหมดโหลดต่อเนื่อง');
   });
+
+  it('opens detail modal when ?game= query param is present and clears ?game on modal close', () => {
+    const route = TestBed.inject(ActivatedRoute);
+    spyOnProperty(route.snapshot.queryParamMap, 'keys', 'get').and.returnValue(['game']);
+    spyOn(route.snapshot.queryParamMap, 'has').and.callFake((k: string) => k === 'game');
+
+    queryParamMapSubject.next(convertToParamMap({ game: 'patch-5' }));
+    fixture.detectChanges();
+
+    const dialog = fixture.nativeElement.querySelector('.patch-detail-dialog');
+    expect(dialog).not.toBeNull();
+    expect(dialog?.textContent).toContain('Game 5');
+
+    const closeBtn = fixture.nativeElement.querySelector('.patch-detail-dialog__close-btn') as HTMLButtonElement | null;
+    closeBtn?.click();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.patch-detail-dialog')).toBeNull();
+    expect(router.navigate).toHaveBeenCalledWith([], jasmine.objectContaining({
+      queryParams: { game: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true
+    }));
+  });
 });
 
 describe('BrowsePageComponent - Page Mode Functionality', () => {

@@ -161,6 +161,9 @@ export class BrowsePageComponent implements OnInit, OnDestroy {
   protected readonly playTimeStatus = signal<'missing' | 'no-max' | null>(null);
   private readonly queryStateReady = signal(false);
   private readonly translatorQuery = signal<string | null>(null);
+  protected readonly requestedGameId = signal<string | null>(null);
+  protected readonly requestedDetailPatch = signal<Patch | null>(null);
+  private resolvingGameId: string | null = null;
   protected readonly routeKind = signal<BrowseRouteKind | null>(null);
   private readonly routeSlug = signal<string | null>(null);
   private readonly clearAllEffect = effect(() => {
@@ -203,7 +206,8 @@ export class BrowsePageComponent implements OnInit, OnDestroy {
       playTimeStatus: playTimeStatus || null,
       sort: sortBy === 'updateDate' ? null : sortBy,
       dir: direction === 'desc' ? null : direction,
-      page: this.effectivePageMode() && page > 1 ? String(page) : null
+      page: this.effectivePageMode() && page > 1 ? String(page) : null,
+      game: this.requestedGameId() || null
     };
 
     if (this.isNavigating()) return;
@@ -215,6 +219,57 @@ export class BrowsePageComponent implements OnInit, OnDestroy {
       replaceUrl: true
     });
   });
+  private readonly requestedGameEffect = effect(() => {
+    const gameId = this.requestedGameId();
+    if (!gameId) {
+      this.requestedDetailPatch.set(null);
+      return;
+    }
+    const found = this.patches().find((patch) => patch.id === gameId);
+    if (found) {
+      this.requestedDetailPatch.set(found);
+      return;
+    }
+    if (this.patchesLoaded() && this.resolvingGameId !== gameId) {
+      this.resolvingGameId = gameId;
+      void this.resolveMissingRequestedGame(gameId);
+    }
+  }, { allowSignalWrites: true });
+
+  private async resolveMissingRequestedGame(gameId: string): Promise<void> {
+    try {
+      const patch = await this.patchRepository.getById(gameId);
+      if (this.requestedGameId() !== gameId) return;
+      if (patch) {
+        this.requestedDetailPatch.set(patch);
+      } else {
+        this.statusMessageService.show('ไม่พบข้อมูลเกมที่ต้องการ', 'error');
+        this.onDetailModalClosed();
+      }
+    } catch {
+      if (this.requestedGameId() !== gameId) return;
+      this.statusMessageService.show('ไม่พบข้อมูลเกมที่ต้องการ', 'error');
+      this.onDetailModalClosed();
+    } finally {
+      if (this.resolvingGameId === gameId) {
+        this.resolvingGameId = null;
+      }
+    }
+  }
+
+  protected onDetailModalClosed(): void {
+    this.requestedGameId.set(null);
+    this.requestedDetailPatch.set(null);
+    if (this.route.snapshot?.queryParamMap?.has('game')) {
+      void this.router.navigate([], {
+        relativeTo: this.route,
+        queryParams: { game: null },
+        queryParamsHandling: 'merge',
+        replaceUrl: true
+      });
+    }
+  }
+
   private readonly forceRefreshEffect = effect(() => {
     if (this.patchCache.refreshRequested() === 0) return;
     this.loading.set(true);
@@ -671,6 +726,8 @@ export class BrowsePageComponent implements OnInit, OnDestroy {
       const sort = params.get('sort');
       const direction = params.get('dir');
       const playTimeStatus = params.get('playTimeStatus');
+      const gameParam = params.get('game')?.trim() || null;
+      this.requestedGameId.set(gameParam);
       this.playTimeStatus.set(playTimeStatus === 'missing' || playTimeStatus === 'no-max' ? playTimeStatus : null);
       this.keyword.set(params.get('q') ?? '');
       this.translatorQuery.set(params.get('translator'));

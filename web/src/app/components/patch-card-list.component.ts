@@ -1,6 +1,6 @@
-import { AfterViewInit, Component, ElementRef, HostListener, Input, OnDestroy, computed, inject, signal } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, EventEmitter, HostListener, Input, OnDestroy, Output, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { NgTemplateOutlet } from '@angular/common';
+import { Location, NgTemplateOutlet } from '@angular/common';
 import { Patch, Tag, Translator } from '../models/patch.models';
 import { browseRoute } from '../shared/browse-route.util';
 import { SystemMaster } from '../repositories/system.repository';
@@ -20,6 +20,7 @@ export class PatchCardListComponent implements AfterViewInit, OnDestroy {
   private static readonly newGameWindowMs = 7 * 24 * 60 * 60 * 1000;
   private readonly status = inject(StatusMessageService);
   private readonly hostEl = inject(ElementRef<HTMLElement>);
+  private readonly location = inject(Location);
   private readonly imageProcessor = inject(ImageProcessorService);
   protected readonly libraryService = inject(GameLibraryService);
   protected readonly gridModeService = inject(BrowseGridModeService);
@@ -36,9 +37,17 @@ export class PatchCardListComponent implements AfterViewInit, OnDestroy {
   @Input() systems: SystemMaster[] = [];
   @Input() tags: Tag[] = [];
   @Input() canEdit = false;
+  @Input() forceCardMode = false;
+  @Input() set externalDetailPatch(patch: Patch | null) {
+    if (patch) {
+      this.activeDetailPatch.set(patch);
+    }
+  }
+  @Output() detailModalClosed = new EventEmitter<void>();
   protected readonly loadedImages = signal(new Set<string>());
   protected readonly downloadingPatchId = signal<string | null>(null);
   protected readonly togglingLibraryId = signal<string | null>(null);
+  protected readonly sharingPatchId = signal<string | null>(null);
   protected readonly activeVersionPatch = signal<Patch | null>(null);
   protected readonly activeDetailPatch = signal<Patch | null>(null);
 
@@ -90,7 +99,9 @@ export class PatchCardListComponent implements AfterViewInit, OnDestroy {
   }
 
   closeDetailModal(): void {
+    if (!this.activeDetailPatch()) return;
     this.activeDetailPatch.set(null);
+    this.detailModalClosed.emit();
   }
 
   protected isMobile(): boolean {
@@ -128,6 +139,57 @@ export class PatchCardListComponent implements AfterViewInit, OnDestroy {
       await this.libraryService.toggleLibrary(patch.id, patch.gameTitle);
     } finally {
       this.togglingLibraryId.set(null);
+    }
+  }
+
+  protected buildShareUrl(patch: Patch): string {
+    const translator = (this.translatorShortName(patch) ?? this.translatorName(patch)).trim();
+    const baseRoute = translator ? browseRoute('translator', translator) : '/';
+    const separator = baseRoute.includes('?') ? '&' : '?';
+    const internalUrl = `${baseRoute}${separator}game=${encodeURIComponent(patch.id)}`;
+    const externalUrl = this.location.prepareExternalUrl(internalUrl);
+    if (typeof window === 'undefined') {
+      return externalUrl;
+    }
+    return new URL(externalUrl, window.location.href).toString();
+  }
+
+  protected async sharePatch(patch: Patch): Promise<void> {
+    if (this.sharingPatchId() === patch.id) return;
+    this.sharingPatchId.set(patch.id);
+    const shareUrl = this.buildShareUrl(patch);
+    const translator = this.translatorName(patch).trim();
+    const shareText = translator
+      ? `${patch.gameTitle}${patch.system.trim() ? ` [${patch.system.trim()}]` : ''} - แปลไทยโดย ${translator}`
+      : patch.gameTitle;
+
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        try {
+          await navigator.share({
+            title: patch.gameTitle,
+            text: shareText,
+            url: shareUrl
+          });
+          return;
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') {
+            return;
+          }
+          // Fall through to clipboard copy if Web Share fails for non-cancel reasons.
+        }
+      }
+
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        this.status.show('คัดลอกลิงก์เกมแล้ว', 'success');
+      } else {
+        this.status.show('ไม่สามารถคัดลอกลิงก์ได้', 'error');
+      }
+    } catch {
+      this.status.show('ไม่สามารถคัดลอกลิงก์ได้', 'error');
+    } finally {
+      this.sharingPatchId.set(null);
     }
   }
   protected translatorLink(patch: Patch): string | undefined {

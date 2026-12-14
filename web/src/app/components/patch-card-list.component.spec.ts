@@ -992,4 +992,135 @@ describe('PatchCardListComponent', () => {
       expect(calculateCols(400)).toBe(1);
     });
   });
+
+  describe('Game Sharing & Title Link', () => {
+    it('renders game title as a router link to /game/:gameid', () => {
+      component.patches = [basePatch];
+      fixture.detectChanges();
+
+      const desktopLink = fixture.nativeElement.querySelector('.patch-card__title--desktop .patch-card__title-link') as HTMLAnchorElement | null;
+      const mobileLink = fixture.nativeElement.querySelector('.patch-card__title--mobile .patch-card__title-link') as HTMLAnchorElement | null;
+      expect(desktopLink).not.toBeNull();
+      expect(mobileLink).not.toBeNull();
+      expect(desktopLink?.getAttribute('href')).toContain('/game/patch-1');
+    });
+
+    it('renders share buttons on card and in detail modal topbar', () => {
+      component.patches = [basePatch];
+      fixture.detectChanges();
+
+      const shareButtons = fixture.nativeElement.querySelectorAll('.patch-card__action-btn--share');
+      expect(shareButtons.length).toBe(2); // mobile actions-left + desktop-actions
+
+      component.openDetailModal(basePatch);
+      fixture.detectChanges();
+
+      const modalShareBtn = fixture.nativeElement.querySelector('.patch-detail-dialog__actions .patch-card__action-btn--share');
+      expect(modalShareBtn).not.toBeNull();
+    });
+
+    it('builds share URL with translator shortName and game id', () => {
+      component.translators = [
+        { id: 'translator-1', shortName: 'TT', name: 'Team Thai' }
+      ];
+      const comp = component as unknown as { buildShareUrl: (p: Patch) => string };
+      const urlWithShortName = comp.buildShareUrl(basePatch);
+      expect(urlWithShortName).toContain('/translator?translator=TT&game=patch-1');
+
+      component.translators = [];
+      const urlWithFallback = comp.buildShareUrl(basePatch);
+      expect(urlWithFallback).toContain('/translator?translator=Team%20Thai&game=patch-1');
+
+      const urlWithoutTranslator = comp.buildShareUrl({ ...basePatch, translatedBy: '', translatorId: '' });
+      expect(urlWithoutTranslator).toContain('/?game=patch-1');
+      expect(urlWithoutTranslator).not.toContain('translator=');
+    });
+
+    it('uses navigator.share when available and ignores AbortError without clipboard fallback', async () => {
+      const status = TestBed.inject(StatusMessageService) as unknown as { show: jasmine.Spy };
+      const originalShare = navigator.share;
+      const shareSpy = jasmine.createSpy('share').and.rejectWith(new DOMException('Cancelled', 'AbortError'));
+      Object.defineProperty(navigator, 'share', { value: shareSpy, configurable: true });
+
+      if (!navigator.clipboard) {
+        Object.defineProperty(navigator, 'clipboard', {
+          value: { writeText: jasmine.createSpy('writeText').and.resolveTo() },
+          configurable: true
+        });
+      }
+      const writeSpy = spyOn(navigator.clipboard, 'writeText').and.resolveTo();
+
+      try {
+        component.patches = [basePatch];
+        fixture.detectChanges();
+
+        const shareBtn = fixture.nativeElement.querySelector('.patch-card__desktop-actions .patch-card__action-btn--share') as HTMLButtonElement;
+        shareBtn.click();
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(shareSpy).toHaveBeenCalled();
+        expect(writeSpy).not.toHaveBeenCalled();
+        expect(status.show).not.toHaveBeenCalled();
+      } finally {
+        Object.defineProperty(navigator, 'share', { value: originalShare, configurable: true });
+      }
+    });
+
+    it('falls back to clipboard and shows success toast when navigator.share is unavailable', async () => {
+      const status = TestBed.inject(StatusMessageService) as unknown as { show: jasmine.Spy };
+      const originalShare = navigator.share;
+      Object.defineProperty(navigator, 'share', { value: undefined, configurable: true });
+
+      if (!navigator.clipboard) {
+        Object.defineProperty(navigator, 'clipboard', {
+          value: { writeText: jasmine.createSpy('writeText').and.resolveTo() },
+          configurable: true
+        });
+      }
+      const writeSpy = spyOn(navigator.clipboard, 'writeText').and.resolveTo();
+
+      try {
+        component.patches = [basePatch];
+        fixture.detectChanges();
+
+        const shareBtn = fixture.nativeElement.querySelector('.patch-card__desktop-actions .patch-card__action-btn--share') as HTMLButtonElement;
+        shareBtn.click();
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(writeSpy).toHaveBeenCalledWith(jasmine.stringMatching(/\/translator\?translator=Team%20Thai&game=patch-1$/));
+        expect(status.show).toHaveBeenCalledWith('คัดลอกลิงก์เกมแล้ว', 'success');
+      } finally {
+        Object.defineProperty(navigator, 'share', { value: originalShare, configurable: true });
+      }
+    });
+
+    it('opens detail modal via externalDetailPatch and emits detailModalClosed on close', () => {
+      const closedSpy = spyOn(component.detailModalClosed, 'emit');
+      component.patches = [basePatch];
+      component.externalDetailPatch = basePatch;
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('.patch-detail-dialog')).not.toBeNull();
+
+      component.closeDetailModal();
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('.patch-detail-dialog')).toBeNull();
+      expect(closedSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('forces standard card mode when forceCardMode is true even if grid mode is active', () => {
+      gridModeService.isDesktopOrTablet.set(true);
+      gridModeService.isGameListRoute.set(true);
+      gridModeService.setGridMode(true);
+      component.forceCardMode = true;
+      component.patches = [basePatch];
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('.pinterest-masonry-container')).toBeNull();
+      expect(fixture.nativeElement.querySelector('.patch-card-container')).not.toBeNull();
+    });
+  });
 });

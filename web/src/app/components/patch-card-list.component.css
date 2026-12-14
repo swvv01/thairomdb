@@ -42,6 +42,16 @@
   font-size: 1.2rem;
 }
 
+.patch-card__title-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.patch-card__title-link:hover,
+.patch-card__title-link:focus-visible {
+  text-decoration: underline;
+}
+
 .patch-card__title--desktop {
   display: block;
 }
@@ -787,6 +797,22 @@
 
   .patch-detail-dialog .patch-card__title,
   .patch-detail-dialog .patch-card__title--mobile {
+    text-align: left;
+  }
+
+  .patch-card-container--full .patch-card .patch-card__description {
+    display: grid !important;
+  }
+
+  .patch-card-container--full .patch-card .patch-card__links {
+    display: flex !important;
+  }
+
+  .patch-card-container--full .patch-card__mobile-by {
+    display: none;
+  }
+
+  .patch-card-container--full .patch-card__title--mobile {
     text-align: left;
   }
 }

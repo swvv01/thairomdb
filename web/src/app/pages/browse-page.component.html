@@ -42,7 +42,8 @@
 
     @if (!loading() && !unavailable() && sortedPatches().length > 0) {
     <app-patch-card-list [patches]="paginatedPatches()" [translators]="translators()" [systems]="systemMasters()"
-      [tags]="tags()" [canEdit]="auth.isAdmin()" />
+      [tags]="tags()" [canEdit]="auth.isAdmin()" [externalDetailPatch]="requestedDetailPatch()"
+      (detailModalClosed)="onDetailModalClosed()" />
 
     @if (effectivePageMode()) {
     @if (currentPage() === totalPages()) {

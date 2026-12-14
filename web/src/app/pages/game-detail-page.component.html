@@ -1,0 +1,35 @@
+<main class="game-detail-page min-h-full p-4 sm:p-6 lg:p-8 main-content">
+  <div class="game-detail-page__inner">
+    <nav class="game-detail-page__nav" aria-label="ย้อนกลับ">
+      <button type="button" class="button game-detail-page__back-btn" (click)="goBack()">
+        <span aria-hidden="true">←</span> Back
+      </button>
+    </nav>
+
+    @if (loading()) {
+    <div class="game-detail-page__skeleton" aria-label="กำลังโหลดข้อมูลเกม" aria-busy="true">
+      <div class="patch-skeleton"><span></span>
+        <div><i></i><i></i><i></i></div>
+      </div>
+    </div>
+    } @else if (error()) {
+    <div class="state-message state-message--error" role="alert">
+      ไม่สามารถโหลดข้อมูลเกมได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง
+      <button type="button" class="retry-button" (click)="retry()">ลองใหม่</button>
+    </div>
+    } @else if (notFound() || !patch()) {
+    <div class="game-detail-page__empty" role="status">
+      <p class="state-message">ไม่พบข้อมูลเกมที่ต้องการ</p>
+      <a class="button btn-primary game-detail-page__home-btn" routerLink="/">กลับหน้าแรก</a>
+    </div>
+    } @else {
+    <app-patch-card-list
+      [patches]="[patch()!]"
+      [translators]="translators()"
+      [systems]="systemMasters()"
+      [tags]="tags()"
+      [canEdit]="auth.isAdmin()"
+      [forceCardMode]="true" />
+    }
+  </div>
+</main>
