@@ -828,4 +828,52 @@ describe('ModToolScannerService', () => {
       'https://example.com/a.json'
     ]);
   });
+
+  it('maps TabPlae games.json items with title_en, title_th fallback, PS1->PSX, relative cover, and game URL', () => {
+    const translator: Translator = { id: 'tp', name: 'แท็บแปล', shortName: 'TabPlae' };
+    const profile = service.findTranslatorProfile(translator);
+
+    expect(profile?.scanUrl).toBe('https://tabplae.pages.dev/data/games.json');
+    expect(profile?.filterEquals).toEqual({ has_patch: true });
+
+    const mapped = mapDirectCatalogItems(
+      [
+        {
+          id: 'ps1-digimon-world',
+          title_en: 'Digimon World',
+          title_th: 'ดิจิมอน เวิลด์',
+          platform: 'PS1',
+          version: 'v1.2',
+          cover: '/assets/games/ps1-digimon-world/cover.png'
+        },
+        {
+          id: 'gbc-custom-th',
+          title_th: 'เกมไทยล้วน',
+          platform: 'GBC',
+          version: 'v1.0',
+          cover: '/assets/games/gbc-custom-th/cover.png'
+        }
+      ],
+      profile!.scanUrl!,
+      profile?.platformMap,
+      profile?.patchToolUrlTemplate
+    );
+
+    expect(mapped).toEqual([
+      {
+        gameTitle: 'Digimon World',
+        system: 'PSX',
+        patchVersion: 'v1.2',
+        coverUrl: 'https://tabplae.pages.dev/assets/games/ps1-digimon-world/cover.png',
+        patchTool: 'https://tabplae.pages.dev/game/ps1-digimon-world/'
+      },
+      {
+        gameTitle: 'เกมไทยล้วน',
+        system: 'GBC',
+        patchVersion: 'v1.0',
+        coverUrl: 'https://tabplae.pages.dev/assets/games/gbc-custom-th/cover.png',
+        patchTool: 'https://tabplae.pages.dev/game/gbc-custom-th/'
+      }
+    ]);
+  });
 });

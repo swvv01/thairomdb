@@ -190,6 +190,14 @@ export const MURPHY_TH_PLATFORM_MAP: Record<string, string> = {
   'snes': 'SFC'
 };
 
+export const TABPLAE_PLATFORM_MAP: Record<string, string> = {
+  'gb': 'GB',
+  'gba': 'GBA',
+  'gbc': 'GBC',
+  'nds': 'NDS',
+  'ps1': 'PSX'
+};
+
 export const SUPPORTED_MOD_TOOL_PROFILES: readonly ModToolTranslatorProfile[] = [
   {
     shortName: 'monster-plae',
@@ -283,6 +291,15 @@ export const SUPPORTED_MOD_TOOL_PROFILES: readonly ModToolTranslatorProfile[] = 
     includeFields: ['id', 'title', 'platform', 'version', 'description', 'cover', 'effectiveUpdatedAt'],
     directJson: true,
     platformMap: MURPHY_TH_PLATFORM_MAP
+  },
+  {
+    shortName: 'TabPlae',
+    scanUrl: 'https://tabplae.pages.dev/data/games.json',
+    filterEquals: { has_patch: true },
+    includeFields: ['id', 'title_en', 'title_th', 'platform', 'version', 'cover'],
+    directJson: true,
+    platformMap: TABPLAE_PLATFORM_MAP,
+    patchToolUrlTemplate: 'https://tabplae.pages.dev/game/{id}/'
   }
 ];
 
@@ -584,7 +601,9 @@ export function mapDirectCatalogItems(
 ): ScannedModGame[] {
   return items
     .map((item) => {
-      const rawTitle = String(item['game'] ?? item['title'] ?? item['gameTitle'] ?? item['name'] ?? '');
+      const rawTitle = String(
+        item['game'] ?? item['title'] ?? item['gameTitle'] ?? item['title_en'] ?? item['title_th'] ?? item['name'] ?? ''
+      );
       const gameTitle = cleanDirectGameTitle(
         rawTitle,
         options?.stripTitlePlatformSuffix,
