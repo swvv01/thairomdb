@@ -28,7 +28,7 @@ import org.json.JSONObject
 class MainActivity : AppCompatActivity() {
 
     companion object {
-        private const val START_URL = "https://thairomdb.pages.dev"
+        private const val START_URL = "https://thairomdb.pages.dev/#/add"
         private const val APP_HOST = "thairomdb.pages.dev"
     }
 
