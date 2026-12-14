@@ -642,4 +642,30 @@ describe('AdminModToolScannerPageComponent', () => {
     fixture.detectChanges();
     expect(panelHeading?.textContent?.trim()).toBe('Up-to-date');
   });
+
+  it('returns card.coverUrl directly for preview images without calling fetchProxiedImage', () => {
+    mockScanner.fetchProxiedImage.calls.reset();
+    const internals = component as unknown as {
+      getPreviewImageSrc: (card: unknown) => string | null;
+      onPreviewImageError: (key: string) => void;
+    };
+
+    expect(
+      internals.getPreviewImageSrc({
+        key: 'new:t1:a',
+        kind: 'new',
+        coverUrl: 'https://example.com/cover.png'
+      })
+    ).toBe('https://example.com/cover.png');
+    expect(mockScanner.fetchProxiedImage).not.toHaveBeenCalled();
+
+    internals.onPreviewImageError('new:t1:a');
+    expect(
+      internals.getPreviewImageSrc({
+        key: 'new:t1:a',
+        kind: 'new',
+        coverUrl: 'https://example.com/cover.png'
+      })
+    ).toBeNull();
+  });
 });

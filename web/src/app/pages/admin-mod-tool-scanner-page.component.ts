@@ -1,5 +1,5 @@
 import { Location } from '@angular/common';
-import { ChangeDetectorRef, Component, DestroyRef, HostListener, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, HostListener, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { firstValueFrom } from 'rxjs';
 import { Patch, Translator } from '../models/patch.models';
@@ -38,7 +38,6 @@ export class AdminModToolScannerPageComponent {
   private readonly status = inject(StatusMessageService);
   private readonly location = inject(Location);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly cdr = inject(ChangeDetectorRef);
 
   protected readonly translators = signal<Translator[]>([]);
   protected readonly modToolTranslators = computed(() =>
@@ -110,9 +109,7 @@ export class AdminModToolScannerPageComponent {
   protected readonly activeTab = signal<ResultTab>('actionable');
   protected readonly updatingKey = signal<string | null>(null);
 
-  private readonly previewObjectUrls = new Map<string, string>();
   private readonly previewFailed = new Set<string>();
-  private readonly previewLoading = new Set<string>();
   private scanAbortController: AbortController | null = null;
   private activeAckSyncPromise: Promise<boolean> | null = null;
 
@@ -189,7 +186,6 @@ export class AdminModToolScannerPageComponent {
 
     this.destroyRef.onDestroy(() => {
       this.scanAbortController?.abort();
-      this.revokeAllPreviewUrls();
     });
   }
 
@@ -670,7 +666,7 @@ export class AdminModToolScannerPageComponent {
   }
 
   protected clearResults(): void {
-    this.revokeAllPreviewUrls();
+    this.previewFailed.clear();
     this.cards.set([]);
     this.openedKeys.set([]);
     this.completedKeys.set([]);
@@ -694,38 +690,11 @@ export class AdminModToolScannerPageComponent {
     if (!card.coverUrl || this.previewFailed.has(card.key)) {
       return null;
     }
-    const cached = this.previewObjectUrls.get(card.key);
-    if (cached) return cached;
-
-    if (!this.previewLoading.has(card.key)) {
-      this.previewLoading.add(card.key);
-      void this.loadProxiedPreview(card.key, card.coverUrl);
-    }
-    return null;
+    return card.coverUrl;
   }
 
   protected onPreviewImageError(cardKey: string): void {
     this.previewFailed.add(cardKey);
-  }
-
-  private async loadProxiedPreview(cardKey: string, coverUrl: string): Promise<void> {
-    try {
-      const blob = await this.scanner.fetchProxiedImage(coverUrl);
-      const objectUrl = URL.createObjectURL(blob);
-      this.previewObjectUrls.set(cardKey, objectUrl);
-      this.cdr.markForCheck();
-    } catch {
-      this.previewFailed.add(cardKey);
-    } finally {
-      this.previewLoading.delete(cardKey);
-    }
-  }
-
-  private revokeAllPreviewUrls(): void {
-    for (const url of this.previewObjectUrls.values()) {
-      URL.revokeObjectURL(url);
-    }
-    this.previewObjectUrls.clear();
   }
 
   private markOpened(cardKey: string): void {

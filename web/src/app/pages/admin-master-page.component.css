@@ -118,6 +118,7 @@
   display: grid;
   place-items: center;
   padding: 1rem;
+  overflow-y: auto;
   background: var(--color-overlay);
 }
 
@@ -125,6 +126,11 @@
   position: relative;
   z-index: 21;
   width: min(100%, 32rem);
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
   border: 2px solid var(--color-accent);
   background: var(--color-surface);
   box-shadow: 4px 4px 0 var(--color-shadow);
@@ -154,5 +160,15 @@
 
   .master-cards-stack {
     gap: 1rem;
+  }
+
+  .master-dialog-backdrop {
+    padding: 0.5rem;
+  }
+
+  .master-dialog {
+    max-height: calc(100vh - 1rem);
+    max-height: calc(100dvh - 1rem);
+    padding: 1rem;
   }
 }
