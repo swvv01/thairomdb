@@ -27,6 +27,8 @@ describe('AdminModToolScannerPageComponent', () => {
     saveUpdateDateMode: jasmine.createSpy('saveUpdateDateMode'),
     getSelectedTranslatorId: jasmine.createSpy('getSelectedTranslatorId').and.returnValue(''),
     saveSelectedTranslatorId: jasmine.createSpy('saveSelectedTranslatorId'),
+    getSelectedScanUrls: jasmine.createSpy('getSelectedScanUrls').and.callFake((_id: string, urls: string[]) => [...urls]),
+    saveSelectedScanUrls: jasmine.createSpy('saveSelectedScanUrls'),
     findTranslatorProfile: jasmine.createSpy('findTranslatorProfile').and.callFake((t: { shortName: string }) =>
       t.shortName.toLowerCase() === 'monster-plae' ? { shortName: 'monster-plae' } : undefined
     ),
@@ -73,6 +75,14 @@ describe('AdminModToolScannerPageComponent', () => {
   beforeEach(async () => {
     mockScanner.loadAcknowledgedVersions.calls.reset();
     mockScanner.loadAcknowledgedVersions.and.resolveTo({});
+    mockScanner.findTranslatorProfile.calls.reset();
+    mockScanner.findTranslatorProfile.and.callFake((t: { shortName: string }) =>
+      t.shortName.toLowerCase() === 'monster-plae' ? { shortName: 'monster-plae' } : undefined
+    );
+    mockScanner.getSelectedScanUrls.calls.reset();
+    mockScanner.getSelectedScanUrls.and.callFake((_id: string, urls: string[]) => [...urls]);
+    mockScanner.saveSelectedScanUrls.calls.reset();
+    mockScanner.scanTranslatorModTool.calls.reset();
     mockScanner.saveAcknowledgedDelta.calls.reset();
     mockScanner.saveAcknowledgedDelta.and.callFake(
       async (
@@ -428,5 +438,208 @@ describe('AdminModToolScannerPageComponent', () => {
     expect(ok).toBeFalse();
     expect(internals.acknowledgedVersions()).toEqual({});
     expect(mockStatus.show).toHaveBeenCalledWith('Permission denied', 'error');
+  });
+
+  it('displays relative path without checkbox for 1-file translator and checkboxes for multi-file translator', () => {
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelectorAll('.source-checkbox').length).toBe(0);
+    expect(host.querySelector('.source-path-text')?.textContent?.trim()).toBe('/');
+
+    const pgkProfile = {
+      shortName: 'PlaeGameKao',
+      directJson: true,
+      scanSources: [
+        { url: 'https://thai-patch-library.windswitchnsp.chatgpt.site/plaegamekao/catalog.mjs' },
+        { url: 'https://thai-patch-library.windswitchnsp.chatgpt.site/gba/games.mjs' }
+      ]
+    };
+    mockScanner.findTranslatorProfile.and.callFake((t: { shortName: string }) =>
+      t.shortName === 'PlaeGameKao' ? pgkProfile : { shortName: 'monster-plae' }
+    );
+
+    const internals = component as unknown as {
+      translators: { set: (v: unknown[]) => void };
+      selectedTranslatorId: { set: (v: string) => void };
+      canStartScan: () => boolean;
+    };
+    internals.translators.set([
+      { id: 'pgk', shortName: 'PlaeGameKao', name: 'แปลเกมเก่า', modTool: 'https://thai-patch-library.windswitchnsp.chatgpt.site/' }
+    ]);
+    internals.selectedTranslatorId.set('pgk');
+    fixture.detectChanges();
+
+    const checkboxes = Array.from(host.querySelectorAll<HTMLInputElement>('.source-checkbox'));
+    expect(checkboxes.length).toBe(2);
+    expect(checkboxes.every((c) => c.checked)).toBeTrue();
+    const labels = Array.from(host.querySelectorAll('.source-path-text')).map((el) => el.textContent?.trim());
+    expect(labels).toEqual(['/plaegamekao/catalog.mjs', '/gba/games.mjs']);
+
+    checkboxes[0].checked = false;
+    checkboxes[0].dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(mockScanner.saveSelectedScanUrls).toHaveBeenCalledWith('pgk', [
+      'https://thai-patch-library.windswitchnsp.chatgpt.site/gba/games.mjs'
+    ]);
+    expect(internals.canStartScan()).toBeTrue();
+
+    checkboxes[1].checked = false;
+    checkboxes[1].dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(internals.canStartScan()).toBeFalse();
+  });
+
+  it('scans multiple checked files, merges newest-first, and caps to maxGames', async () => {
+    const pgkProfile = {
+      shortName: 'PlaeGameKao',
+      directJson: true,
+      scanSources: [
+        { url: 'https://thai-patch-library.windswitchnsp.chatgpt.site/plaegamekao/catalog.mjs' },
+        {
+          url: 'https://thai-patch-library.windswitchnsp.chatgpt.site/gba/games.mjs',
+          coverUrlReplace: {
+            from: './gba/',
+            to: 'https://thai-patch-library.windswitchnsp.chatgpt.site/gba/'
+          }
+        }
+      ]
+    };
+    mockScanner.findTranslatorProfile.and.callFake((t: { shortName: string }) =>
+      t.shortName === 'PlaeGameKao' ? pgkProfile : undefined
+    );
+    mockScanner.scanTranslatorModTool.and.callFake(async (req: { url: string }) => {
+      if (req.url.endsWith('catalog.mjs')) {
+        return {
+          unchanged: false,
+          hash: 'h1',
+          finalUrl: req.url,
+          model: 'direct-json',
+          games: [],
+          rawCatalog: [
+            { name: 'Older Catalog Game', platform: 'NDS', version: 'v1.0', cover: '', date: '2026-12-01T00:00:00.000Z' },
+            { name: 'Newest Catalog Game', platform: 'NDS', version: 'v1.2', cover: '', date: '2026-12-14T00:00:00.000Z' }
+          ]
+        };
+      }
+      return {
+        unchanged: false,
+        hash: 'h2',
+        finalUrl: req.url,
+        model: 'direct-json',
+        games: [],
+        rawCatalog: [
+          {
+            name: 'GBA Ghost Grey',
+            platform: 'GBA',
+            version: 'v1.0',
+            cover: './gba/pokemon-ghost-grey.png',
+            date: '2026-12-13T00:00:00.000Z'
+          }
+        ]
+      };
+    });
+
+    const internals = component as unknown as {
+      translators: { set: (v: unknown[]) => void };
+      selectedTranslatorId: { set: (v: string) => void };
+      maxGames: { set: (v: number) => void };
+      startScan: () => Promise<void>;
+      cards: () => Array<{ gameTitle: string; coverUrl: string }>;
+    };
+    internals.translators.set([
+      { id: 'pgk', shortName: 'PlaeGameKao', name: 'แปลเกมเก่า', modTool: 'https://thai-patch-library.windswitchnsp.chatgpt.site/' }
+    ]);
+    internals.selectedTranslatorId.set('pgk');
+    internals.maxGames.set(2);
+    fixture.detectChanges();
+
+    await internals.startScan();
+
+    expect(mockScanner.scanTranslatorModTool).toHaveBeenCalledTimes(2);
+    expect(internals.cards().map((c) => c.gameTitle)).toEqual(['Newest Catalog Game', 'GBA Ghost Grey']);
+    expect(internals.cards()[1].coverUrl).toBe(
+      'https://thai-patch-library.windswitchnsp.chatgpt.site/gba/pokemon-ghost-grey.png'
+    );
+  });
+
+  it('cycles translators with Previous/Next buttons and wraps around at both ends', () => {
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const prevBtn = host.querySelector<HTMLButtonElement>('button[aria-label="ทีมแปลก่อนหน้า"]');
+    const nextBtn = host.querySelector<HTMLButtonElement>('button[aria-label="ทีมแปลถัดไป"]');
+
+    expect(prevBtn?.disabled).toBeTrue();
+    expect(nextBtn?.disabled).toBeTrue();
+
+    mockScanner.findTranslatorProfile.and.callFake((t: { shortName: string }) => ({ shortName: t.shortName }));
+    const internals = component as unknown as {
+      translators: { set: (v: unknown[]) => void };
+      selectedTranslatorId: { set: (v: string) => void; (): string };
+    };
+    internals.translators.set([
+      { id: 't1', shortName: 'alpha', name: 'Alpha', modTool: 'https://alpha.example/' },
+      { id: 't2', shortName: 'beta', name: 'Beta', modTool: 'https://beta.example/' },
+      { id: 't3', shortName: 'gamma', name: 'Gamma', modTool: 'https://gamma.example/' }
+    ]);
+    internals.selectedTranslatorId.set('t1');
+    fixture.detectChanges();
+
+    expect(prevBtn?.disabled).toBeFalse();
+    expect(nextBtn?.disabled).toBeFalse();
+
+    nextBtn?.click();
+    fixture.detectChanges();
+    expect(internals.selectedTranslatorId()).toBe('t2');
+
+    nextBtn?.click();
+    fixture.detectChanges();
+    expect(internals.selectedTranslatorId()).toBe('t3');
+
+    // Wrap from last to first
+    nextBtn?.click();
+    fixture.detectChanges();
+    expect(internals.selectedTranslatorId()).toBe('t1');
+
+    // Wrap from first to last
+    prevBtn?.click();
+    fixture.detectChanges();
+    expect(internals.selectedTranslatorId()).toBe('t3');
+    expect(mockScanner.saveSelectedTranslatorId).toHaveBeenCalledWith('t3');
+  });
+
+  it('renders icon+count tabs in tablist and shows active tab title inside tabpanel', () => {
+    const internals = component as unknown as {
+      cards: { set: (v: unknown[]) => void };
+      activeTab: { set: (v: string) => void };
+    };
+    internals.cards.set([
+      {
+        key: 'new:t1:a',
+        kind: 'new',
+        translatorId: 't1',
+        translatorName: 'Team',
+        translatorShortName: 'team',
+        gameTitle: 'Game A',
+        system: 'GBA',
+        patchVersion: 'v1.0',
+        coverUrl: ''
+      }
+    ]);
+    internals.activeTab.set('actionable');
+    fixture.detectChanges();
+
+    const host = fixture.nativeElement as HTMLElement;
+    const tabs = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tablist"] [role="tab"]'));
+    expect(tabs.length).toBe(5);
+    expect(tabs[0].getAttribute('aria-label')).toBe('ใหม่ + อัปเดต');
+    expect(tabs[0].textContent?.trim()).toBe('1');
+    expect(tabs[0].querySelector('i.fa-solid')).toBeTruthy();
+
+    const panelHeading = host.querySelector('h2.scanner-title');
+    expect(panelHeading?.textContent?.trim()).toBe('ใหม่ + อัปเดต');
+
+    tabs[3].click();
+    fixture.detectChanges();
+    expect(panelHeading?.textContent?.trim()).toBe('Up-to-date');
   });
 });

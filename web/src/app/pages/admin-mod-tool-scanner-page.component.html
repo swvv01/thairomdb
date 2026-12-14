@@ -40,6 +40,31 @@
           </div>
         </div>
 
+        @if (selectedTranslatorSources().length > 0) {
+        <div>
+          <span class="block font-bold text-base mb-1">
+            <i class="fa-regular fa-file-code mr-1" aria-hidden="true"></i>ไฟล์ข้อมูลเกม (JSON)
+          </span>
+          @if (!hasMultipleSources()) {
+          <div class="source-list-box text-base">
+            <span class="source-path-text" [title]="selectedTranslatorSources()[0].url">
+              {{ formatSourcePath(selectedTranslatorSources()[0].url) }}
+            </span>
+          </div>
+          } @else {
+          <div class="source-list-box grid gap-2" role="group" aria-label="เลือกไฟล์ข้อมูลเกมที่จะดึงข้อมูล">
+            @for (source of selectedTranslatorSources(); track source.url) {
+            <label class="source-checkbox-row text-base">
+              <input type="checkbox" class="source-checkbox" [checked]="isSourceSelected(source.url)"
+                [disabled]="scanning()" (change)="onSourceCheckboxChange(source.url, $any($event.target).checked)" />
+              <span class="source-path-text" [title]="source.url">{{ formatSourcePath(source.url) }}</span>
+            </label>
+            }
+          </div>
+          }
+        </div>
+        }
+
         <div>
           <label for="max-games-select" class="block font-bold text-base mb-1">
             <i class="fa-solid fa-list-ol mr-1" aria-hidden="true"></i>จำนวนเกมสูงสุดต่อเว็บ
@@ -66,18 +91,38 @@
           </select>
         </div>
 
-        <div class="flex flex-wrap items-center gap-3 pt-1">
-          @if (!scanning()) {
-          <button type="button" class="scanner-btn scanner-btn--primary" (click)="startScan()"
-            [disabled]="!selectedTranslator()">
-            <i class="fa-solid fa-magnifying-glass mr-1" aria-hidden="true"></i>เริ่มสแกน
-          </button>
-          } @else {
-          <button type="button" class="scanner-btn scanner-btn--danger" (click)="cancelScan()">
-            <i class="fa-solid fa-xmark mr-1" aria-hidden="true"></i>ยกเลิกการสแกน
-          </button>
-          }
+        <div class="grid gap-2 pt-1">
+          <div class="grid grid-cols-3 gap-2 w-full">
+            <button type="button" class="scanner-btn w-full" (click)="stepTranslator(-1)"
+              [disabled]="scanning() || modToolTranslators().length <= 1" aria-label="ทีมแปลก่อนหน้า">
+              <i class="fa-solid fa-chevron-left mr-1" aria-hidden="true"></i>ก่อนหน้า
+            </button>
 
+            @if (!scanning()) {
+            <button type="button" class="scanner-btn scanner-btn--primary w-full" (click)="startScan()"
+              [disabled]="!canStartScan()">
+              <i class="fa-solid fa-magnifying-glass mr-1" aria-hidden="true"></i>สแกน
+            </button>
+            } @else {
+            <button type="button" class="scanner-btn scanner-btn--danger w-full" (click)="cancelScan()">
+              <i class="fa-solid fa-xmark mr-1" aria-hidden="true"></i>ยกเลิกการสแกน
+            </button>
+            }
+
+            <button type="button" class="scanner-btn w-full" (click)="stepTranslator(1)"
+              [disabled]="scanning() || modToolTranslators().length <= 1" aria-label="ทีมแปลถัดไป">
+              ถัดไป<i class="fa-solid fa-chevron-right ml-1" aria-hidden="true"></i>
+            </button>
+          </div>
+
+          @if (lastScannedAt()) {
+          <span class="text-base text-[var(--color-text-muted)]">
+            สแกนล่าสุด: {{ formatDateTime(lastScannedAt()!) }}
+          </span>
+          }
+        </div>
+
+        <div class="flex flex-wrap items-center gap-3 pt-3 border-t border-[var(--color-border)]">
           <button type="button" class="scanner-btn" (click)="forceSyncAcknowledged()"
             [disabled]="scanning() || syncingAcknowledged() || savingAcknowledgedKey() !== null"
             [attr.aria-busy]="syncingAcknowledged()">
@@ -85,11 +130,6 @@
             {{ syncingAcknowledged() ? 'กำลังซิงค์…' : 'ซิงค์ Up-to-date' }}
           </button>
 
-          @if (lastScannedAt()) {
-          <span class="text-base text-[var(--color-text-muted)]">
-            สแกนล่าสุด: {{ formatDateTime(lastScannedAt()!) }}
-          </span>
-          }
           @if (acknowledgedSyncedAt()) {
           <span class="text-base text-[var(--color-text-muted)]">
             ซิงค์ Up-to-date ล่าสุด: {{ formatDateTime(acknowledgedSyncedAt()!) }}
@@ -116,51 +156,61 @@
     <!-- Card 2: Scan Results -->
     <article class="scanner-card">
       <div class="pb-4 border-b border-[var(--color-border)]">
-        <div class="flex flex-wrap gap-2" role="tablist" aria-label="กรองผลการสแกน">
-          <button type="button" class="tab-btn" role="tab" [attr.aria-selected]="activeTab() === 'actionable'"
-            [class.tab-btn--active]="activeTab() === 'actionable'" (click)="activeTab.set('actionable')">
-            ใหม่ + อัปเดต ({{ counts().actionable }})
+        <h2 class="scanner-title">{{ activeTabTitle() }}</h2>
+        <div class="grid grid-cols-5 gap-2 w-full" role="tablist" aria-label="กรองผลการสแกน">
+          <button type="button" class="tab-btn w-full flex items-center justify-center gap-1.5" role="tab"
+            [attr.aria-selected]="activeTab() === 'actionable'" [class.tab-btn--active]="activeTab() === 'actionable'"
+            (click)="activeTab.set('actionable')" aria-label="ใหม่ + อัปเดต" title="ใหม่ + อัปเดต">
+            <i class="fa-solid fa-bolt" aria-hidden="true"></i>
+            <span>{{ counts().actionable }}</span>
           </button>
-          <button type="button" class="tab-btn" role="tab" [attr.aria-selected]="activeTab() === 'new'"
-            [class.tab-btn--active]="activeTab() === 'new'" (click)="activeTab.set('new')">
-            ใหม่ ({{ counts().new }})
+          <button type="button" class="tab-btn w-full flex items-center justify-center gap-1.5" role="tab"
+            [attr.aria-selected]="activeTab() === 'new'" [class.tab-btn--active]="activeTab() === 'new'"
+            (click)="activeTab.set('new')" aria-label="ใหม่" title="ใหม่">
+            <i class="fa-solid fa-plus" aria-hidden="true"></i>
+            <span>{{ counts().new }}</span>
           </button>
-          <button type="button" class="tab-btn" role="tab" [attr.aria-selected]="activeTab() === 'update'"
-            [class.tab-btn--active]="activeTab() === 'update'" (click)="activeTab.set('update')">
-            อัปเดต ({{ counts().update }})
+          <button type="button" class="tab-btn w-full flex items-center justify-center gap-1.5" role="tab"
+            [attr.aria-selected]="activeTab() === 'update'" [class.tab-btn--active]="activeTab() === 'update'"
+            (click)="activeTab.set('update')" aria-label="อัปเดต" title="อัปเดต">
+            <i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i>
+            <span>{{ counts().update }}</span>
           </button>
-          <button type="button" class="tab-btn" role="tab" [attr.aria-selected]="activeTab() === 'uptodate'"
-            [class.tab-btn--active]="activeTab() === 'uptodate'" (click)="activeTab.set('uptodate')">
-            Up-to-date ({{ counts().uptodate }})
+          <button type="button" class="tab-btn w-full flex items-center justify-center gap-1.5" role="tab"
+            [attr.aria-selected]="activeTab() === 'uptodate'" [class.tab-btn--active]="activeTab() === 'uptodate'"
+            (click)="activeTab.set('uptodate')" aria-label="Up-to-date" title="Up-to-date">
+            <i class="fa-solid fa-check" aria-hidden="true"></i>
+            <span>{{ counts().uptodate }}</span>
           </button>
-          <button type="button" class="tab-btn" role="tab" [attr.aria-selected]="activeTab() === 'all'"
-            [class.tab-btn--active]="activeTab() === 'all'" (click)="activeTab.set('all')">
-            ทั้งหมด ({{ counts().all }})
+          <button type="button" class="tab-btn w-full flex items-center justify-center gap-1.5" role="tab"
+            [attr.aria-selected]="activeTab() === 'all'" [class.tab-btn--active]="activeTab() === 'all'"
+            (click)="activeTab.set('all')" aria-label="ทั้งหมด" title="ทั้งหมด">
+            <i class="fa-solid fa-layer-group" aria-hidden="true"></i>
+            <span>{{ counts().all }}</span>
           </button>
         </div>
       </div>
 
-      @if (cards().length > 0) {
-      <div class="mt-4 flex flex-wrap items-center justify-between gap-2">
-        @if (actionableInCurrentTabCount() > 0) {
-        <button type="button" class="scanner-btn" (click)="markAllTabUpToDate()"
-          [disabled]="scanning() || syncingAcknowledged() || savingAcknowledgedKey() !== null"
-          [attr.aria-busy]="savingAcknowledgedKey() === '__all__'">
-          <i class="fa-solid fa-check-double mr-1" aria-hidden="true"></i>Up-to-date ทั้งหมด
-        </button>
+      <div role="tabpanel" class="mt-4">
+        @if (cards().length > 0) {
+        <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <button type="button" class="scanner-btn" (click)="markAllTabUpToDate()"
+            [disabled]="actionableInCurrentTabCount() === 0 || scanning() || syncingAcknowledged() || savingAcknowledgedKey() !== null"
+            [attr.aria-busy]="savingAcknowledgedKey() === '__all__'">
+            <i class="fa-solid fa-check-double mr-1" aria-hidden="true"></i>Up-to-date ทั้งหมด
+          </button>
+          <button type="button" class="scanner-btn ml-auto" (click)="clearResults()" [disabled]="scanning()">
+            ล้างผลสแกน
+          </button>
+        </div>
         }
-        <button type="button" class="scanner-btn ml-auto" (click)="clearResults()" [disabled]="scanning()">
-          ล้างผลสแกน
-        </button>
-      </div>
-      }
 
-      @if (filteredCards().length === 0) {
-      <p class="mt-5 text-base text-[var(--color-text-muted)]">
-        ยังไม่มีรายการในหมวดนี้ กด "เริ่มสแกน" ด้านบนเพื่อดึงข้อมูลจาก Mod Tool ของทีมแปล
-      </p>
-      } @else {
-      <div class="mt-5 grid gap-4">
+        @if (filteredCards().length === 0) {
+        <p class="mt-4 text-base text-[var(--color-text-muted)]">
+          ยังไม่มีรายการในหมวดนี้ กด "สแกน" ด้านบนเพื่อดึงข้อมูลจาก Mod Tool ของทีมแปล
+        </p>
+        } @else {
+        <div class="mt-4 grid gap-4">
         @for (card of filteredCards(); track card.key) {
         <section class="diff-card">
           <div class="diff-card__badges">
@@ -300,6 +350,7 @@
         }
       </div>
       }
+      </div>
     </article>
   </div>
 </main>

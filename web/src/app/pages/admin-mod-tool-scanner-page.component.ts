@@ -13,9 +13,12 @@ import {
   ScanUpdateDateMode,
   buildAcknowledgedGameKey,
   diffScannedGames,
+  formatSourceRelativePath,
   mapDirectCatalogItems,
+  mergeScannedGames,
   normalizeVersionLine,
-  resolveScanUpdateDateIso
+  resolveScanUpdateDateIso,
+  resolveTranslatorScanSources
 } from '../services/mod-tool-scanner.service';
 import { StatusMessageService } from '../shared/status-message.service';
 
@@ -43,7 +46,7 @@ export class AdminModToolScannerPageComponent {
       .filter((t) => {
         const profile = this.scanner.findTranslatorProfile(t);
         if (!profile || profile.enabled === false) return false;
-        return Boolean((profile.scanUrl ?? t.modTool)?.trim());
+        return resolveTranslatorScanSources(t, profile).length > 0;
       })
       .sort((a, b) => a.shortName.localeCompare(b.shortName, 'th', { sensitivity: 'base' }))
   );
@@ -54,6 +57,33 @@ export class AdminModToolScannerPageComponent {
     if (list.length === 0) return null;
     const id = this.selectedTranslatorId();
     return list.find((t) => t.id === id) ?? list[0];
+  });
+  protected readonly selectedTranslatorSources = computed(() => {
+    const selected = this.selectedTranslator();
+    if (!selected) return [];
+    const profile = this.scanner.findTranslatorProfile(selected);
+    return resolveTranslatorScanSources(selected, profile);
+  });
+  protected readonly hasMultipleSources = computed(() => this.selectedTranslatorSources().length > 1);
+  private readonly sourceSelectionOverrides = signal<Record<string, string[]>>({});
+  protected readonly selectedSourceUrls = computed(() => {
+    const translator = this.selectedTranslator();
+    const sources = this.selectedTranslatorSources();
+    if (!translator || sources.length === 0) return [];
+    const availableUrls = sources.map((s) => s.url);
+    const override = this.sourceSelectionOverrides()[translator.id];
+    if (override) {
+      const availableSet = new Set(availableUrls);
+      return override.filter((u) => availableSet.has(u));
+    }
+    return this.scanner.getSelectedScanUrls(translator.id, availableUrls);
+  });
+  protected readonly canStartScan = computed(() => {
+    const selected = this.selectedTranslator();
+    if (!selected) return false;
+    const sources = this.selectedTranslatorSources();
+    if (sources.length === 0) return false;
+    return sources.length === 1 || this.selectedSourceUrls().length > 0;
   });
   protected readonly translatorSearchText = signal<string | null>(null);
   protected readonly translatorAutocompleteOpen = signal(false);
@@ -129,6 +159,18 @@ export class AdminModToolScannerPageComponent {
     this.filteredCards().filter((c) => !this.isCardUpToDate(c)).length
   );
 
+  protected readonly activeTabTitle = computed(() => {
+    const tab = this.activeTab();
+    const labels: Record<ResultTab, string> = {
+      actionable: 'ใหม่ + อัปเดต',
+      new: 'ใหม่',
+      update: 'อัปเดต',
+      uptodate: 'Up-to-date',
+      all: 'ทั้งหมด'
+    };
+    return labels[tab];
+  });
+
   constructor() {
     const saved = this.scanner.loadScanState();
     this.cards.set(saved.cards);
@@ -191,6 +233,42 @@ export class AdminModToolScannerPageComponent {
     this.scanner.saveSelectedTranslatorId(translator.id);
     this.translatorSearchText.set(null);
     this.translatorAutocompleteOpen.set(false);
+  }
+
+  protected stepTranslator(delta: -1 | 1): void {
+    const list = this.modToolTranslators();
+    if (list.length <= 1) return;
+    const currentIndex = list.findIndex((t) => t.id === this.selectedTranslator()?.id);
+    const baseIndex = currentIndex >= 0 ? currentIndex : 0;
+    const nextIndex = (baseIndex + delta + list.length) % list.length;
+    this.selectTranslator(list[nextIndex]);
+  }
+
+  protected formatSourcePath(url: string): string {
+    return formatSourceRelativePath(url);
+  }
+
+  protected isSourceSelected(url: string): boolean {
+    return this.selectedSourceUrls().includes(url);
+  }
+
+  protected onSourceCheckboxChange(url: string, checked: boolean): void {
+    const translator = this.selectedTranslator();
+    if (!translator) return;
+    const currentSet = new Set(this.selectedSourceUrls());
+    if (checked) {
+      currentSet.add(url);
+    } else {
+      currentSet.delete(url);
+    }
+    const orderedUrls = this.selectedTranslatorSources()
+      .map((s) => s.url)
+      .filter((u) => currentSet.has(u));
+    this.sourceSelectionOverrides.update((map) => ({
+      ...map,
+      [translator.id]: orderedUrls
+    }));
+    this.scanner.saveSelectedScanUrls(translator.id, orderedUrls);
   }
 
   @HostListener('document:click')
@@ -265,15 +343,36 @@ export class AdminModToolScannerPageComponent {
       return;
     }
 
+    const targetPlans = targets.map((translator) => {
+      const profile = this.scanner.findTranslatorProfile(translator);
+      const allSources = resolveTranslatorScanSources(translator, profile);
+      const selectedSet = new Set(
+        translator.id === this.selectedTranslator()?.id
+          ? this.selectedSourceUrls()
+          : this.scanner.getSelectedScanUrls(translator.id, allSources.map((s) => s.url))
+      );
+      const activeSources = allSources.length > 1
+        ? allSources.filter((s) => selectedSet.has(s.url))
+        : allSources;
+      return { translator, profile, activeSources };
+    });
+
+    const totalSources = targetPlans.reduce((sum, plan) => sum + plan.activeSources.length, 0);
+    if (totalSources === 0) {
+      this.status.show('กรุณาเลือกไฟล์ JSON อย่างน้อย 1 ไฟล์', 'error');
+      return;
+    }
+
     this.cards.set([]);
     this.persistState();
 
     this.scanning.set(true);
-    this.scanProgress.set({ done: 0, total: targets.length });
+    this.scanProgress.set({ done: 0, total: totalSources });
     this.scanStatusText.set('กำลังโหลดข้อมูลแพตช์เดิม...');
     const controller = new AbortController();
     this.scanAbortController = controller;
     let scanErrorMessage: string | null = null;
+    let completedSources = 0;
 
     try {
       const [existingPatches] = await Promise.all([
@@ -281,55 +380,70 @@ export class AdminModToolScannerPageComponent {
         this.syncAcknowledgedVersions(false)
       ]);
 
-      for (let i = 0; i < targets.length; i++) {
+      for (const { translator, profile, activeSources } of targetPlans) {
         if (controller.signal.aborted) break;
-        const translator = targets[i];
-        this.scanStatusText.set(`กำลังสแกน ${translator.shortName} - ${translator.name}...`);
+        const combinedGames = [];
 
-        const profile = this.scanner.findTranslatorProfile(translator);
-        const targetUrl = (profile?.scanUrl ?? translator.modTool ?? '').trim();
-        try {
-          const res = await this.scanner.scanTranslatorModTool(
-            {
-              url: targetUrl,
-              translatorName: `${translator.shortName} - ${translator.name}`,
-              systems: [],
-              model: 'direct-json',
-              maxGames: profile?.maxGames ?? this.maxGames(),
-              sortBy: profile?.sortBy,
-              sortDirection: profile?.sortDirection,
-              includeFields: profile?.includeFields,
-              filterEquals: profile?.filterEquals,
-              filterNotEquals: profile?.filterNotEquals,
-              directJson: true
-            },
-            undefined,
-            controller.signal
-          );
+        for (const source of activeSources) {
+          if (controller.signal.aborted) break;
+          const relativePath = formatSourceRelativePath(source.url);
+          this.scanStatusText.set(`กำลังสแกน ${translator.shortName} (${relativePath})...`);
 
-          const nowIso = new Date().toISOString();
-          const scannedGames = res.rawCatalog
-            ? mapDirectCatalogItems(res.rawCatalog, res.finalUrl, profile?.platformMap, profile?.patchToolUrlTemplate, {
-                stripTitlePlatformSuffix: profile?.stripTitlePlatformSuffix,
-                stripTitleThaiSubtitle: profile?.stripTitleThaiSubtitle,
-                descriptionMarkers: profile?.descriptionMarkers,
-                stripNoteVersionPrefix: profile?.stripNoteVersionPrefix,
-                extractVersionOnly: profile?.extractVersionOnly,
-                coverUrlReplace: profile?.coverUrlReplace
-              })
-            : res.games;
-          const newCards = diffScannedGames(translator, scannedGames, existingPatches, this.acknowledgedVersions());
-          this.replaceCardsForTranslator(translator.id, newCards);
-          this.lastScannedAt.set(nowIso);
-          this.persistState();
-        } catch (error) {
-          if (controller.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) {
-            break;
+          const maxGamesForSource = source.maxGames ?? profile?.maxGames ?? this.maxGames();
+          try {
+            const res = await this.scanner.scanTranslatorModTool(
+              {
+                url: source.url,
+                translatorName: `${translator.shortName} - ${translator.name}`,
+                systems: [],
+                model: 'direct-json',
+                maxGames: maxGamesForSource,
+                sortBy: source.sortBy ?? profile?.sortBy,
+                sortDirection: source.sortDirection ?? profile?.sortDirection,
+                includeFields: source.includeFields ?? profile?.includeFields,
+                filterEquals: source.filterEquals ?? profile?.filterEquals,
+                filterNotEquals: source.filterNotEquals ?? profile?.filterNotEquals,
+                directJson: true
+              },
+              undefined,
+              controller.signal
+            );
+
+            const scannedGames = res.rawCatalog
+              ? mapDirectCatalogItems(
+                  res.rawCatalog,
+                  res.finalUrl,
+                  source.platformMap ?? profile?.platformMap,
+                  source.patchToolUrlTemplate ?? profile?.patchToolUrlTemplate,
+                  {
+                    stripTitlePlatformSuffix: source.stripTitlePlatformSuffix ?? profile?.stripTitlePlatformSuffix,
+                    stripTitleThaiSubtitle: source.stripTitleThaiSubtitle ?? profile?.stripTitleThaiSubtitle,
+                    descriptionMarkers: source.descriptionMarkers ?? profile?.descriptionMarkers,
+                    stripNoteVersionPrefix: source.stripNoteVersionPrefix ?? profile?.stripNoteVersionPrefix,
+                    extractVersionOnly: source.extractVersionOnly ?? profile?.extractVersionOnly,
+                    coverUrlReplace: source.coverUrlReplace ?? profile?.coverUrlReplace
+                  }
+                )
+              : res.games;
+            combinedGames.push(...scannedGames);
+          } catch (error) {
+            if (controller.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) {
+              break;
+            }
+            scanErrorMessage = error instanceof Error ? error.message : 'สแกนไม่สำเร็จ';
           }
-          scanErrorMessage = error instanceof Error ? error.message : 'สแกนไม่สำเร็จ';
+
+          completedSources += 1;
+          this.scanProgress.set({ done: completedSources, total: totalSources });
         }
 
-        this.scanProgress.set({ done: i + 1, total: targets.length });
+        if (!controller.signal.aborted && combinedGames.length > 0) {
+          const mergedGames = mergeScannedGames(combinedGames, profile?.maxGames ?? this.maxGames());
+          const newCards = diffScannedGames(translator, mergedGames, existingPatches, this.acknowledgedVersions());
+          this.replaceCardsForTranslator(translator.id, newCards);
+          this.lastScannedAt.set(new Date().toISOString());
+          this.persistState();
+        }
       }
 
       if (controller.signal.aborted) {

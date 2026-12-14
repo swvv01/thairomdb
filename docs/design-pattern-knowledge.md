@@ -98,19 +98,33 @@
 ```
 
 ### 3.3 Retro Tabs Pattern (Accessible Tabs)
-การสลับแท็บต้องรองรับ Accessibility (ARIA Roles) และมี Touch Target ไม่ต่ำกว่า 42-44px:
+มาตรฐานการจัดวางแท็บสำหรับหน้าใหม่ในอนาคต (อ้างอิงต้นแบบจาก `web/src/app/pages/admin-mod-tool-scanner-page.component.html`):
+1. **หัวข้อหมวดหมู่เหนือ `tablist`:** แสดงชื่อแท็บที่เลือกอยู่ด้วย `<h2 class="scanner-title">` (หรือคลาสหัวข้อระดับการ์ดที่มีสไตล์เดียวกัน: `font-size: clamp(1.75rem, 4vw, 2.75rem); line-height: 1.1; margin: 0 0 0.75rem;`) **โดยไม่ใส่ตัวเลขจำนวนต่อท้าย**
+2. **แถวปุ่ม `role="tablist"` แบบแบ่งช่องเท่ากัน:** ใช้ `grid grid-cols-<N> gap-2 w-full` (เช่น `grid-cols-5` สำหรับ 5 แท็บ) ภายในกรอบหัวข้อที่มีเส้นคั่นด้านล่าง (`pb-4 border-b border-[var(--color-border)]`) เพื่อให้เรียงครบในแถวเดียวทั้งมือถือและเดสก์ท็อป
+3. **ปุ่ม `role="tab"` แบบไอคอน + ตัวเลข:** แสดงเฉพาะไอคอนคู่กับตัวเลขจำนวน (`w-full flex items-center justify-center gap-1.5`, Touch Target `min-height: 2.75rem`) และต้องระบุ `aria-label` กับ `title` เป็นชื่อหมวดหมู่เต็มเพื่อรองรับ Accessibility และ Tooltip
+4. **เนื้อหาใน `role="tabpanel"`:** แสดงเนื้อหาและปุ่ม Action ภายใต้ `<div role="tabpanel" class="mt-4">` โดยปุ่ม Action ที่ใช้งานไม่ได้ในหมวดนั้นให้ใช้ `[disabled]` แทนการซ่อนเพื่อไม่ให้ Layout กระโดด
+
 ```html
-<div class="tab-switcher" role="tablist" aria-label="เลือกหมวดหมู่">
-  <button
-    type="button"
-    class="tab-btn"
-    role="tab"
-    [attr.aria-selected]="activeTab === 'current'"
-    [class.tab-btn--active]="activeTab === 'current'"
-    (click)="selectTab('current')">
-    <span>เดือนนี้</span>
-    <span class="tab-count-badge" [attr.aria-label]="count + ' รายการ'">{{ count }}</span>
-  </button>
+<div class="pb-4 border-b border-[var(--color-border)]">
+  <h2 class="scanner-title">{{ activeTabTitle() }}</h2>
+  <div class="grid grid-cols-5 gap-2 w-full" role="tablist" aria-label="กรองรายการ">
+    <button
+      type="button"
+      class="tab-btn w-full flex items-center justify-center gap-1.5"
+      role="tab"
+      [attr.aria-selected]="activeTab() === 'current'"
+      [class.tab-btn--active]="activeTab() === 'current'"
+      (click)="activeTab.set('current')"
+      aria-label="เดือนนี้"
+      title="เดือนนี้">
+      <i class="fa-solid fa-bolt" aria-hidden="true"></i>
+      <span>{{ counts().current }}</span>
+    </button>
+  </div>
+</div>
+
+<div role="tabpanel" class="mt-4">
+  <!-- Action bar & tab content -->
 </div>
 ```
 

@@ -15,12 +15,15 @@ import {
   diffScannedGames,
   extractDescriptionAfterMarkers,
   formatCardDateTime,
+  formatSourceRelativePath,
   mapDirectCatalogItems,
+  mergeScannedGames,
   normalizeGameTitleKey,
   normalizeVersionLine,
   pruneAcknowledgedVersions,
   resolveDirectCoverUrl,
   resolveScanUpdateDateIso,
+  resolveTranslatorScanSources,
   stripNoteVersionPrefixText
 } from './mod-tool-scanner.service';
 import { Patch, Translator } from '../models/patch.models';
@@ -735,5 +738,94 @@ describe('ModToolScannerService', () => {
     await expectAsync(
       service.saveAcknowledgedDelta({}, { 't1:b': { version: '1.0', updatedAt: 200 } })
     ).toBeRejectedWithError('RTDB error');
+  });
+
+  it('resolves multi-source profiles for PlaeGameKao and formats relative paths', () => {
+    const translator: Translator = {
+      id: 'pgk',
+      name: 'แปลเกมเก่า',
+      shortName: 'PlaeGameKao',
+      modTool: 'https://thai-patch-library.windswitchnsp.chatgpt.site/'
+    };
+    const profile = service.findTranslatorProfile(translator);
+    const sources = resolveTranslatorScanSources(translator, profile);
+
+    expect(sources.map((s) => s.url)).toEqual([
+      'https://thai-patch-library.windswitchnsp.chatgpt.site/plaegamekao/catalog.mjs',
+      'https://thai-patch-library.windswitchnsp.chatgpt.site/gba/games.mjs'
+    ]);
+    expect(sources.map((s) => formatSourceRelativePath(s.url))).toEqual([
+      '/plaegamekao/catalog.mjs',
+      '/gba/games.mjs'
+    ]);
+
+    const fallbackSources = resolveTranslatorScanSources({
+      id: 'custom',
+      name: 'Custom',
+      shortName: 'custom',
+      modTool: 'https://example.com/api/games?v=2'
+    });
+    expect(fallbackSources).toEqual([{ url: 'https://example.com/api/games?v=2' }]);
+    expect(formatSourceRelativePath(fallbackSources[0].url)).toBe('/api/games?v=2');
+  });
+
+  it('maps PlaeGameKao gba/games.mjs items with ./gba/ coverUrlReplace', () => {
+    const translator: Translator = { id: 'pgk', name: 'แปลเกมเก่า', shortName: 'PlaeGameKao' };
+    const profile = service.findTranslatorProfile(translator);
+    const gbaSource = resolveTranslatorScanSources(translator, profile)[1];
+
+    const mapped = mapDirectCatalogItems(
+      [
+        {
+          id: 'pokemon-ghost-grey',
+          name: 'Pokémon Ghost Grey',
+          platform: 'GBA',
+          version: 'แพตช์ไทย v1.0',
+          cover: './gba/pokemon-ghost-grey.png',
+          date: '2026-12-13T12:20:27.508Z'
+        }
+      ],
+      gbaSource.url,
+      profile?.platformMap,
+      undefined,
+      {
+        stripTitleThaiSubtitle: profile?.stripTitleThaiSubtitle,
+        extractVersionOnly: profile?.extractVersionOnly,
+        coverUrlReplace: gbaSource.coverUrlReplace
+      }
+    );
+
+    expect(mapped[0].coverUrl).toBe(
+      'https://thai-patch-library.windswitchnsp.chatgpt.site/gba/pokemon-ghost-grey.png'
+    );
+    expect(mapped[0].system).toBe('GBA');
+    expect(mapped[0].patchVersion).toBe('v1.0');
+  });
+
+  it('merges scanned games sorted newest-first and caps at maxGames', () => {
+    const games = [
+      { gameTitle: 'Old', system: 'GBA', patchVersion: 'v1.0', coverUrl: '', updatedAtIso: '2026-12-01T00:00:00.000Z' },
+      { gameTitle: 'NoDate', system: 'GBA', patchVersion: 'v1.0', coverUrl: '' },
+      { gameTitle: 'Newest', system: 'NDS', patchVersion: 'v1.1', coverUrl: '', updatedAtIso: '2026-12-13T12:00:00.000Z' },
+      { gameTitle: 'Middle', system: 'PSP', patchVersion: 'v1.0', coverUrl: '', updatedAtIso: '2026-12-10T00:00:00.000Z' }
+    ];
+
+    expect(mergeScannedGames(games, 2).map((g) => g.gameTitle)).toEqual(['Newest', 'Middle']);
+    expect(mergeScannedGames(games, 0).map((g) => g.gameTitle)).toEqual(['Newest', 'Middle', 'Old', 'NoDate']);
+  });
+
+  it('persists selected scan URLs per translator in localStorage and defaults to all', () => {
+    localStorage.clear();
+    const urls = [
+      'https://thai-patch-library.windswitchnsp.chatgpt.site/plaegamekao/catalog.mjs',
+      'https://thai-patch-library.windswitchnsp.chatgpt.site/gba/games.mjs'
+    ];
+    expect(service.getSelectedScanUrls('pgk', urls)).toEqual(urls);
+
+    service.saveSelectedScanUrls('pgk', [urls[1]]);
+    expect(service.getSelectedScanUrls('pgk', urls)).toEqual([urls[1]]);
+    expect(service.getSelectedScanUrls('other', ['https://example.com/a.json'])).toEqual([
+      'https://example.com/a.json'
+    ]);
   });
 });

@@ -17,6 +17,41 @@ export const DEFAULT_GEMINI_MODELS: readonly GeminiModelOption[] = [
   { id: 'gemini-3.5-flash-lite', displayName: 'Gemini 3.5 Flash-Lite' }
 ];
 
+export interface ModToolScanSource {
+  /** URL ของไฟล์ JSON / catalog */
+  url: string;
+  /** ชื่อแสดงผลเพิ่มเติม (ถ้าไม่ระบุจะแสดง relative path จาก URL) */
+  label?: string;
+  /** กำหนดจำนวนเกมสูงสุดเฉพาะไฟล์นี้ */
+  maxGames?: number;
+  /** ชื่อฟิลด์ใน JSON สำหรับเรียงลำดับก่อนตัด maxGames */
+  sortBy?: string;
+  /** ทิศทางการเรียงลำดับ (default: 'desc') */
+  sortDirection?: 'asc' | 'desc';
+  /** ระบุรายชื่อฟิลด์ใน JSON ที่ต้องการเก็บไว้เท่านั้น */
+  includeFields?: string[];
+  /** ตารางแปลงชื่อเครื่องเกมเฉพาะไฟล์นี้ */
+  platformMap?: Record<string, string>;
+  /** เทมเพลตลิงก์ Patch Tool เฉพาะไฟล์นี้ */
+  patchToolUrlTemplate?: string;
+  /** ตัดวงเล็บชื่อเครื่องเกมและแท็กเวอร์ชันท้ายชื่อเกมออก */
+  stripTitlePlatformSuffix?: boolean;
+  /** ตัดคำอธิบายภาษาไทยหลัง " — " ท้ายชื่อเกมออก */
+  stripTitleThaiSubtitle?: boolean;
+  /** แยกเฉพาะเลขเวอร์ชัน vX.Y.Z จากฟิลด์ version */
+  extractVersionOnly?: boolean;
+  /** แทนที่ prefix URL ของรูปปกเฉพาะไฟล์นี้ */
+  coverUrlReplace?: { from: string; to: string };
+  /** กรองรายการ JSON ที่ Worker ก่อนเรียง/ตัด maxGames */
+  filterEquals?: Record<string, string | boolean>;
+  /** ตัดรายการ JSON ที่ตรงกับเงื่อนไขออกก่อนเรียง/ตัด maxGames */
+  filterNotEquals?: Record<string, string | boolean>;
+  /** ตัดเอาเฉพาะรายละเอียดแพตช์ที่อยู่หลังหัวข้อแรกที่พบใน description */
+  descriptionMarkers?: string[];
+  /** ตัดคำนำหน้าเวอร์ชันใน note */
+  stripNoteVersionPrefix?: boolean;
+}
+
 export interface ModToolTranslatorProfile {
   /** ชื่อ shortName ของทีมแปลในระบบ (เทียบแบบไม่สนตัวพิมพ์เล็ก-ใหญ่) */
   shortName: string;
@@ -24,6 +59,8 @@ export interface ModToolTranslatorProfile {
   enabled?: boolean;
   /** URL เฉพาะสำหรับสแกน หากต้องการใช้แทน translator.modTool */
   scanUrl?: string;
+  /** รายการไฟล์ JSON / catalog กรณีทีมแปลมีหลายไฟล์ */
+  scanSources?: readonly ModToolScanSource[];
   /** กำหนดขนาดเนื้อหาเว็บสูงสุดเฉพาะทีมนี้ (หากไม่ระบุ จะใช้ค่าจากหน้าเว็บ) */
   maxContentChars?: number;
   /** กำหนดจำนวนเกมสูงสุดเฉพาะทีมนี้ (หากไม่ระบุ จะใช้ค่าจากหน้าเว็บ) */
@@ -133,6 +170,7 @@ export const TALUBGAMETHAI_PLATFORM_MAP: Record<string, string> = {
   'ps2': 'PS2',
   'psp': 'PSP',
   'psv': 'PSV',
+  'nes': 'FC',
   'snes': 'SFC'
 };
 
@@ -201,6 +239,22 @@ export const SUPPORTED_MOD_TOOL_PROFILES: readonly ModToolTranslatorProfile[] = 
   {
     shortName: 'PlaeGameKao',
     scanUrl: 'https://thai-patch-library.windswitchnsp.chatgpt.site/plaegamekao/catalog.mjs',
+    scanSources: [
+      {
+        url: 'https://thai-patch-library.windswitchnsp.chatgpt.site/plaegamekao/catalog.mjs',
+        coverUrlReplace: {
+          from: 'https://thiwazar.github.io/Plaegamekao/',
+          to: 'https://thai-patch-library.windswitchnsp.chatgpt.site/library/'
+        }
+      },
+      {
+        url: 'https://thai-patch-library.windswitchnsp.chatgpt.site/gba/games.mjs',
+        coverUrlReplace: {
+          from: './gba/',
+          to: 'https://thai-patch-library.windswitchnsp.chatgpt.site/gba/'
+        }
+      }
+    ],
     sortBy: 'date',
     sortDirection: 'desc',
     includeFields: ['id', 'name', 'platform', 'version', 'cover', 'date'],
@@ -217,14 +271,11 @@ export const SUPPORTED_MOD_TOOL_PROFILES: readonly ModToolTranslatorProfile[] = 
       'ps1': 'PSX',
       'ps2': 'PS2',
       'psp': 'PSP',
+      'nes': 'FC',
       'snes': 'SFC'
     },
     stripTitleThaiSubtitle: true,
-    extractVersionOnly: true,
-    coverUrlReplace: {
-      from: 'https://thiwazar.github.io/Plaegamekao/',
-      to: 'https://thai-patch-library.windswitchnsp.chatgpt.site/library/'
-    }
+    extractVersionOnly: true
   },
   {
     shortName: 'murphy-th',
@@ -340,6 +391,7 @@ const MAX_CONTENT_CHARS_STORAGE_KEY = 'thairomdb_mod_scanner_max_chars';
 const MAX_GAMES_STORAGE_KEY = 'thairomdb_mod_scanner_max_games';
 const UPDATE_DATE_MODE_STORAGE_KEY = 'thairomdb_mod_scanner_update_date_mode';
 const SELECTED_TRANSLATOR_STORAGE_KEY = 'thairomdb_mod_scanner_selected_translator';
+const SELECTED_SCAN_URLS_STORAGE_KEY = 'thairomdb_mod_scanner_selected_urls';
 const DISABLED_TEAMS_STORAGE_KEY = 'thairomdb_mod_scanner_disabled_teams';
 const SCAN_STATE_STORAGE_KEY = 'thairomdb_mod_scanner_state';
 const PREFILL_KEY_PREFIX = 'thairomdb_patch_prefill_';
@@ -476,6 +528,44 @@ export function resolveScanUpdateDateIso(
     default:
       return now.toISOString();
   }
+}
+
+export function resolveTranslatorScanSources(
+  translator: Translator,
+  profile?: ModToolTranslatorProfile
+): ModToolScanSource[] {
+  if (profile?.scanSources && profile.scanSources.length > 0) {
+    return profile.scanSources
+      .map((source) => ({ ...source, url: source.url.trim() }))
+      .filter((source) => Boolean(source.url));
+  }
+  const fallbackUrl = (profile?.scanUrl ?? translator.modTool ?? '').trim();
+  return fallbackUrl ? [{ url: fallbackUrl }] : [];
+}
+
+export function formatSourceRelativePath(url: string): string {
+  const trimmed = String(url ?? '').trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    return `${parsed.pathname}${parsed.search}` || '/';
+  } catch {
+    return trimmed;
+  }
+}
+
+export function mergeScannedGames(games: readonly ScannedModGame[], maxGames: number): ScannedModGame[] {
+  const sorted = [...games].sort((a, b) => {
+    const timeA = a.updatedAtIso ? Date.parse(a.updatedAtIso) : Number.NaN;
+    const timeB = b.updatedAtIso ? Date.parse(b.updatedAtIso) : Number.NaN;
+    const validA = Number.isFinite(timeA);
+    const validB = Number.isFinite(timeB);
+    if (validA && validB) return timeB - timeA;
+    if (validA) return -1;
+    if (validB) return 1;
+    return 0;
+  });
+  return maxGames > 0 ? sorted.slice(0, maxGames) : sorted;
 }
 
 export function mapDirectCatalogItems(
@@ -828,6 +918,43 @@ export class ModToolScannerService {
       return;
     }
     this.writeLocalStorage(SELECTED_TRANSLATOR_STORAGE_KEY, trimmed);
+  }
+
+  getSelectedScanUrls(translatorId: string, availableUrls: readonly string[]): string[] {
+    const normalizedAvailable = availableUrls.map((u) => u.trim()).filter(Boolean);
+    if (normalizedAvailable.length === 0) return [];
+    const key = translatorId.trim();
+    if (!key) return normalizedAvailable;
+    const raw = this.readLocalStorage(SELECTED_SCAN_URLS_STORAGE_KEY);
+    if (!raw) return normalizedAvailable;
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      const saved = parsed?.[key];
+      if (!Array.isArray(saved)) return normalizedAvailable;
+      const availableSet = new Set(normalizedAvailable);
+      return saved.map((u) => String(u).trim()).filter((u) => availableSet.has(u));
+    } catch {
+      return normalizedAvailable;
+    }
+  }
+
+  saveSelectedScanUrls(translatorId: string, urls: readonly string[]): void {
+    const key = translatorId.trim();
+    if (!key) return;
+    let map: Record<string, string[]> = {};
+    const raw = this.readLocalStorage(SELECTED_SCAN_URLS_STORAGE_KEY);
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          map = parsed as Record<string, string[]>;
+        }
+      } catch {
+        map = {};
+      }
+    }
+    map[key] = [...new Set(urls.map((u) => u.trim()).filter(Boolean))];
+    this.writeLocalStorage(SELECTED_SCAN_URLS_STORAGE_KEY, JSON.stringify(map));
   }
 
   findTranslatorProfile(translator: Translator): ModToolTranslatorProfile | undefined {
