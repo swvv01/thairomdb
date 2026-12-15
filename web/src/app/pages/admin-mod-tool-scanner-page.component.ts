@@ -430,6 +430,7 @@ export class AdminModToolScannerPageComponent {
                     stripTitleThaiSubtitle: source.stripTitleThaiSubtitle ?? profile?.stripTitleThaiSubtitle,
                     descriptionMarkers: source.descriptionMarkers ?? profile?.descriptionMarkers,
                     stripNoteVersionPrefix: source.stripNoteVersionPrefix ?? profile?.stripNoteVersionPrefix,
+                    stripDescriptionFirstLine: source.stripDescriptionFirstLine ?? profile?.stripDescriptionFirstLine,
                     extractVersionOnly: source.extractVersionOnly ?? profile?.extractVersionOnly,
                     coverUrlReplace: source.coverUrlReplace ?? profile?.coverUrlReplace
                   }

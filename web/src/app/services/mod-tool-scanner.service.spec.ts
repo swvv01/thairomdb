@@ -24,6 +24,7 @@ import {
   resolveDirectCoverUrl,
   resolveScanUpdateDateIso,
   resolveTranslatorScanSources,
+  stripDescriptionFirstLineText,
   stripNoteVersionPrefixText
 } from './mod-tool-scanner.service';
 import { Patch, Translator } from '../models/patch.models';
@@ -284,9 +285,11 @@ describe('ModToolScannerService', () => {
     delete (mockAuth as unknown as { authStateReady?: () => Promise<void> }).authStateReady;
   });
 
-  it('maps Nonplae direct JSON items with title suffix stripping, versionTag, multiline description, Movie->PSP, and slug patchTool', () => {
+  it('maps Nonplae direct JSON items with title suffix stripping, first-line description stripping, versionTag, Movie->PSP, and slug patchTool', () => {
     expect(cleanDirectGameTitle('Dragon Quest VI (SNES) V1.2', true)).toBe('Dragon Quest VI');
     expect(cleanDirectGameTitle('Pokemon Moemon Quetzal (GBA)', true)).toBe('Pokemon Moemon Quetzal');
+    expect(stripDescriptionFirstLineText('Title\n\nรายละเอียดแปล\n- ข้อความ')).toBe('รายละเอียดแปล\n- ข้อความ');
+    expect(stripDescriptionFirstLineText('บรรทัดเดียว')).toBe('');
 
     const mapped = mapDirectCatalogItems(
       [
@@ -294,7 +297,7 @@ describe('ModToolScannerService', () => {
           slug: 'moemon-quetzal',
           title: 'Pokemon Moemon Quetzal (GBA)',
           versionTag: '1.0',
-          description: 'Moemon Quetzal 0.9.1\n- เนื้อเรื่องและบทสนทนา',
+          description: 'Moemon Quetzal 0.9.1\n\n- เนื้อเรื่องและบทสนทนา',
           platformTag: 'GAME BOY ADVANCE',
           coverImageUrl: '/api/media/patch-9fcfbefd.png'
         },
@@ -318,21 +321,21 @@ describe('ModToolScannerService', () => {
       'https://www.nonplae.com/api/patch-games',
       NONPLAE_PLATFORM_MAP,
       'https://www.nonplae.com/?game={slug}',
-      { stripTitlePlatformSuffix: true }
+      { stripTitlePlatformSuffix: true, stripDescriptionFirstLine: true }
     );
 
     expect(mapped).toEqual([
       {
         gameTitle: 'Pokemon Moemon Quetzal',
         system: 'GBA',
-        patchVersion: 'v1.0\nMoemon Quetzal 0.9.1\n- เนื้อเรื่องและบทสนทนา',
+        patchVersion: 'v1.0\n- เนื้อเรื่องและบทสนทนา',
         coverUrl: 'https://www.nonplae.com/api/media/patch-9fcfbefd.png',
         patchTool: 'https://www.nonplae.com/?game=moemon-quetzal'
       },
       {
         gameTitle: 'AKIRA',
         system: 'PSP',
-        patchVersion: 'v1.0\nภาพยนตร์แปลไทย',
+        patchVersion: 'v1.0',
         coverUrl: 'https://www.nonplae.com/api/media/patch-akira.png',
         patchTool: 'https://www.nonplae.com/?game=akira'
       },

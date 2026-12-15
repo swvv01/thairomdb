@@ -50,6 +50,8 @@ export interface ModToolScanSource {
   descriptionMarkers?: string[];
   /** ตัดคำนำหน้าเวอร์ชันใน note */
   stripNoteVersionPrefix?: boolean;
+  /** ตัดบรรทัดแรก (และบรรทัดว่างถัดจากบรรทัดแรก) ออกจาก description */
+  stripDescriptionFirstLine?: boolean;
 }
 
 export interface ModToolTranslatorProfile {
@@ -93,6 +95,8 @@ export interface ModToolTranslatorProfile {
   descriptionMarkers?: string[];
   /** ตัดคำนำหน้าเวอร์ชันใน note เช่น "อัปเดตแพตช์ v1.0.4:" หรือ "เพิ่มเข้าคลังม็อดภาษาไทย v1.0.0" */
   stripNoteVersionPrefix?: boolean;
+  /** ตัดบรรทัดแรก (และบรรทัดว่างถัดจากบรรทัดแรก) ออกจาก description */
+  stripDescriptionFirstLine?: boolean;
 }
 
 export const MONSTER_PLAE_PLATFORM_MAP: Record<string, string> = {
@@ -217,6 +221,7 @@ export const SUPPORTED_MOD_TOOL_PROFILES: readonly ModToolTranslatorProfile[] = 
     includeFields: ['slug', 'title', 'versionTag', 'description', 'platformTag', 'coverImageUrl', 'patchUpdatedAt'],
     directJson: true,
     stripTitlePlatformSuffix: true,
+    stripDescriptionFirstLine: true,
     platformMap: NONPLAE_PLATFORM_MAP,
     patchToolUrlTemplate: 'https://www.nonplae.com/?game={slug}'
   },
@@ -585,6 +590,14 @@ export function mergeScannedGames(games: readonly ScannedModGame[], maxGames: nu
   return maxGames > 0 ? sorted.slice(0, maxGames) : sorted;
 }
 
+export function stripDescriptionFirstLineText(description: string): string {
+  const trimmed = String(description ?? '').trim();
+  if (!trimmed) return '';
+  const lines = trimmed.split(/\r?\n/);
+  if (lines.length <= 1) return '';
+  return lines.slice(1).join('\n').trim();
+}
+
 export function mapDirectCatalogItems(
   items: readonly Record<string, unknown>[],
   baseUrl: string,
@@ -595,6 +608,7 @@ export function mapDirectCatalogItems(
     stripTitleThaiSubtitle?: boolean;
     descriptionMarkers?: readonly string[];
     stripNoteVersionPrefix?: boolean;
+    stripDescriptionFirstLine?: boolean;
     extractVersionOnly?: boolean;
     coverUrlReplace?: { from: string; to: string };
   }
@@ -616,7 +630,10 @@ export function mapDirectCatalogItems(
 
       const nameText = String(item['name'] ?? '').replace(/\u00b7/g, '-').trim();
       const rawDescText = String(item['description'] ?? '').replace(/\u00b7/g, '-').trim();
-      const markedDescText = extractDescriptionAfterMarkers(rawDescText, options?.descriptionMarkers);
+      const baseDescText = options?.stripDescriptionFirstLine
+        ? stripDescriptionFirstLineText(rawDescText)
+        : rawDescText;
+      const markedDescText = extractDescriptionAfterMarkers(baseDescText, options?.descriptionMarkers);
       const descText = options?.stripNoteVersionPrefix
         ? stripNoteVersionPrefixText(markedDescText)
         : markedDescText;
