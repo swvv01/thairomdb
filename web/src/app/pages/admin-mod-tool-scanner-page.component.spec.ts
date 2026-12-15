@@ -562,11 +562,14 @@ describe('AdminModToolScannerPageComponent', () => {
     );
   });
 
-  it('cycles translators with Previous/Next buttons and wraps around at both ends', () => {
+  it('steps translators with Previous/Next buttons without looping and scrolls to translator section without focus', () => {
     fixture.detectChanges();
     const host = fixture.nativeElement as HTMLElement;
     const prevBtn = host.querySelector<HTMLButtonElement>('button[aria-label="ทีมแปลก่อนหน้า"]');
     const nextBtn = host.querySelector<HTMLButtonElement>('button[aria-label="ทีมแปลถัดไป"]');
+    const targetInput = host.querySelector<HTMLInputElement>('#translator-target-input');
+    const targetSection = targetInput?.closest('div')?.parentElement as HTMLElement | null;
+    const scrollSpy = targetSection ? spyOn(targetSection, 'scrollIntoView') : null;
 
     expect(prevBtn?.disabled).toBeTrue();
     expect(nextBtn?.disabled).toBeTrue();
@@ -584,27 +587,31 @@ describe('AdminModToolScannerPageComponent', () => {
     internals.selectedTranslatorId.set('t1');
     fixture.detectChanges();
 
-    expect(prevBtn?.disabled).toBeFalse();
+    expect(prevBtn?.disabled).toBeTrue();
     expect(nextBtn?.disabled).toBeFalse();
 
     nextBtn?.click();
     fixture.detectChanges();
     expect(internals.selectedTranslatorId()).toBe('t2');
+    expect(prevBtn?.disabled).toBeFalse();
+    expect(nextBtn?.disabled).toBeFalse();
+    expect(scrollSpy).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' });
+    expect(document.activeElement).not.toBe(targetInput);
 
     nextBtn?.click();
     fixture.detectChanges();
     expect(internals.selectedTranslatorId()).toBe('t3');
+    expect(nextBtn?.disabled).toBeTrue();
 
-    // Wrap from last to first
+    // Does not loop past last
     nextBtn?.click();
     fixture.detectChanges();
-    expect(internals.selectedTranslatorId()).toBe('t1');
+    expect(internals.selectedTranslatorId()).toBe('t3');
 
-    // Wrap from first to last
     prevBtn?.click();
     fixture.detectChanges();
-    expect(internals.selectedTranslatorId()).toBe('t3');
-    expect(mockScanner.saveSelectedTranslatorId).toHaveBeenCalledWith('t3');
+    expect(internals.selectedTranslatorId()).toBe('t2');
+    expect(mockScanner.saveSelectedTranslatorId).toHaveBeenCalledWith('t2');
   });
 
   it('renders icon+count tabs in tablist and shows active tab title inside tabpanel', () => {

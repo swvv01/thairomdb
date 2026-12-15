@@ -1,5 +1,5 @@
 import { Location } from '@angular/common';
-import { Component, DestroyRef, HostListener, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, ElementRef, HostListener, computed, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { firstValueFrom } from 'rxjs';
 import { Patch, Translator } from '../models/patch.models';
@@ -57,6 +57,18 @@ export class AdminModToolScannerPageComponent {
     const id = this.selectedTranslatorId();
     return list.find((t) => t.id === id) ?? list[0];
   });
+  protected readonly selectedTranslatorIndex = computed(() => {
+    const list = this.modToolTranslators();
+    const selectedId = this.selectedTranslator()?.id;
+    if (!selectedId) return -1;
+    return list.findIndex((t) => t.id === selectedId);
+  });
+  protected readonly canStepPrevious = computed(() => this.selectedTranslatorIndex() > 0);
+  protected readonly canStepNext = computed(() => {
+    const idx = this.selectedTranslatorIndex();
+    return idx >= 0 && idx < this.modToolTranslators().length - 1;
+  });
+  private readonly translatorTargetSection = viewChild<ElementRef<HTMLElement>>('translatorTargetSection');
   protected readonly selectedTranslatorSources = computed(() => {
     const selected = this.selectedTranslator();
     if (!selected) return [];
@@ -234,10 +246,12 @@ export class AdminModToolScannerPageComponent {
   protected stepTranslator(delta: -1 | 1): void {
     const list = this.modToolTranslators();
     if (list.length <= 1) return;
-    const currentIndex = list.findIndex((t) => t.id === this.selectedTranslator()?.id);
-    const baseIndex = currentIndex >= 0 ? currentIndex : 0;
-    const nextIndex = (baseIndex + delta + list.length) % list.length;
+    const currentIndex = this.selectedTranslatorIndex();
+    if (currentIndex < 0) return;
+    const nextIndex = currentIndex + delta;
+    if (nextIndex < 0 || nextIndex >= list.length) return;
     this.selectTranslator(list[nextIndex]);
+    this.translatorTargetSection()?.nativeElement.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
   }
 
   protected formatSourcePath(url: string): string {

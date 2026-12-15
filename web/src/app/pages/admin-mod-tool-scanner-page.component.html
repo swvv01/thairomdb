@@ -10,7 +10,7 @@
       </header>
 
       <section class="mt-5 grid gap-4">
-        <div>
+        <div #translatorTargetSection>
           <label for="translator-target-input" class="block font-bold text-base mb-1">
             <i class="fa-solid fa-users mr-1" aria-hidden="true"></i>ทีมแปลเป้าหมาย
           </label>
@@ -94,7 +94,7 @@
         <div class="grid gap-2 pt-1">
           <div class="grid grid-cols-3 gap-2 w-full">
             <button type="button" class="scanner-btn w-full" (click)="stepTranslator(-1)"
-              [disabled]="scanning() || modToolTranslators().length <= 1" aria-label="ทีมแปลก่อนหน้า">
+              [disabled]="scanning() || !canStepPrevious()" aria-label="ทีมแปลก่อนหน้า">
               <i class="fa-solid fa-chevron-left mr-1" aria-hidden="true"></i>ก่อนหน้า
             </button>
 
@@ -110,7 +110,7 @@
             }
 
             <button type="button" class="scanner-btn w-full" (click)="stepTranslator(1)"
-              [disabled]="scanning() || modToolTranslators().length <= 1" aria-label="ทีมแปลถัดไป">
+              [disabled]="scanning() || !canStepNext()" aria-label="ทีมแปลถัดไป">
               ถัดไป<i class="fa-solid fa-chevron-right ml-1" aria-hidden="true"></i>
             </button>
           </div>
