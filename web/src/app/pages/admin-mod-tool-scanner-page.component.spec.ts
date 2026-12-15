@@ -65,7 +65,8 @@ describe('AdminModToolScannerPageComponent', () => {
 
   const mockPatchRepo = {
     watchAll: jasmine.createSpy('watchAll').and.returnValue(of([])),
-    quickUpdateVersion: jasmine.createSpy('quickUpdateVersion').and.resolveTo(undefined)
+    quickUpdateVersion: jasmine.createSpy('quickUpdateVersion').and.resolveTo(undefined),
+    batchSilentUpdate: jasmine.createSpy('batchSilentUpdate').and.resolveTo(1)
   };
 
   const mockStatus = {
@@ -720,5 +721,122 @@ describe('AdminModToolScannerPageComponent', () => {
 
     expect(scrollSpy).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' });
     expect(focusSpy).not.toHaveBeenCalled();
+  });
+
+  it('includes existing cards with patchTool mismatch in actionable tab and updates via silent quickUpdate without per-card patchTool button', async () => {
+    mockPatchRepo.quickUpdateVersion.calls.reset();
+    const internals = component as unknown as {
+      cards: { (): Array<{ key: string; existingPatchTool?: string }>; set: (v: unknown[]) => void };
+      activeTab: { set: (v: string) => void };
+      counts: () => { actionable: number };
+      silentUpdateAllInCurrentTabCount: () => number;
+      quickUpdate: (c: unknown, silent?: boolean) => Promise<void>;
+    };
+    const card = {
+      key: 'existing:p1',
+      kind: 'existing',
+      translatorId: 't1',
+      translatorName: 'Team',
+      translatorShortName: 'team',
+      gameTitle: 'Game A',
+      system: 'GBA',
+      patchVersion: 'v1.0',
+      coverUrl: '',
+      existingPatchId: 'p1',
+      existingVersionLine: 'v1.0',
+      existingPatchTool: 'https://example.com/',
+      patchTool: 'https://example.com/?game=a'
+    };
+
+    internals.cards.set([card]);
+    internals.activeTab.set('actionable');
+    fixture.detectChanges();
+
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.textContent).not.toContain('อัปเดต Patch Tool');
+    expect(internals.counts().actionable).toBe(1);
+    expect(internals.silentUpdateAllInCurrentTabCount()).toBe(1);
+
+    await internals.quickUpdate(card, true);
+    fixture.detectChanges();
+
+    expect(mockPatchRepo.quickUpdateVersion).toHaveBeenCalledWith(
+      'p1',
+      'v1.0',
+      null,
+      false,
+      'https://example.com/?game=a'
+    );
+    expect(internals.cards()[0].existingPatchTool).toBe('https://example.com/?game=a');
+    expect(internals.counts().actionable).toBe(0);
+    expect(mockStatus.show).toHaveBeenCalledWith('อัปเดตเงียบสำเร็จ', 'success');
+  });
+
+  it('batch silent updates actionable existing and update cards in current tab without touching new cards', async () => {
+    mockPatchRepo.batchSilentUpdate.calls.reset();
+    mockPatchRepo.batchSilentUpdate.and.resolveTo(2);
+
+    const internals = component as unknown as {
+      cards: { (): Array<{ key: string; existingPatchTool?: string }>; set: (v: unknown[]) => void };
+      activeTab: { set: (v: string) => void };
+      silentUpdateAllInCurrentTabCount: () => number;
+      batchSilentUpdateAll: () => Promise<void>;
+    };
+
+    const card1 = {
+      key: 'existing:p1',
+      kind: 'existing',
+      translatorId: 't1',
+      translatorName: 'Team',
+      translatorShortName: 'team',
+      gameTitle: 'Game A',
+      system: 'GBA',
+      patchVersion: 'v1.0',
+      coverUrl: '',
+      existingPatchId: 'p1',
+      existingPatchTool: 'https://example.com/',
+      patchTool: 'https://example.com/?game=a'
+    };
+    const card2 = {
+      key: 'update:p2',
+      kind: 'update',
+      translatorId: 't1',
+      translatorName: 'Team',
+      translatorShortName: 'team',
+      gameTitle: 'Game B',
+      system: 'GBA',
+      patchVersion: 'v2.0',
+      coverUrl: '',
+      existingPatchId: 'p2',
+      existingPatchTool: 'https://example.com/',
+      patchTool: 'https://example.com/?game=b'
+    };
+    const cardNew = {
+      key: 'new:t1:c',
+      kind: 'new',
+      translatorId: 't1',
+      translatorName: 'Team',
+      translatorShortName: 'team',
+      gameTitle: 'Game C',
+      system: 'GBA',
+      patchVersion: 'v1.0',
+      coverUrl: '',
+      patchTool: 'https://example.com/?game=c'
+    };
+
+    internals.cards.set([card1, card2, cardNew]);
+    internals.activeTab.set('actionable');
+    fixture.detectChanges();
+
+    expect(internals.silentUpdateAllInCurrentTabCount()).toBe(2);
+
+    await internals.batchSilentUpdateAll();
+    expect(mockPatchRepo.batchSilentUpdate).toHaveBeenCalledWith([
+      { id: 'p1', patchVersion: 'v1.0', patchTool: 'https://example.com/?game=a' },
+      { id: 'p2', patchVersion: 'v2.0', patchTool: 'https://example.com/?game=b' }
+    ]);
+    expect(internals.cards()[0].existingPatchTool).toBe('https://example.com/?game=a');
+    expect(internals.cards()[1].existingPatchTool).toBe('https://example.com/?game=b');
+    expect(mockStatus.show).toHaveBeenCalledWith('อัปเดตเงียบแล้ว 2 รายการ', 'success');
   });
 });

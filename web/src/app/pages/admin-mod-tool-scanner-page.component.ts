@@ -14,6 +14,7 @@ import {
   buildAcknowledgedGameKey,
   diffScannedGames,
   formatSourceRelativePath,
+  hasPatchToolMismatch,
   mapDirectCatalogItems,
   mergeScannedGames,
   normalizeVersionLine,
@@ -121,6 +122,7 @@ export class AdminModToolScannerPageComponent {
 
   protected readonly activeTab = signal<ResultTab>('actionable');
   protected readonly updatingKey = signal<string | null>(null);
+  protected readonly batchSilentUpdating = signal(false);
 
   private readonly previewFailed = new Set<string>();
   private scanAbortController: AbortController | null = null;
@@ -147,7 +149,7 @@ export class AdminModToolScannerPageComponent {
   protected readonly counts = computed(() => {
     const allCards = this.cards();
     return {
-      actionable: allCards.filter((c) => (c.kind === 'new' || c.kind === 'update') && !this.isCardUpToDate(c)).length,
+      actionable: allCards.filter((c) => this.isActionableCard(c)).length,
       new: allCards.filter((c) => c.kind === 'new' && !this.isCardUpToDate(c)).length,
       update: allCards.filter((c) => c.kind === 'update' && !this.isCardUpToDate(c)).length,
       uptodate: allCards.filter((c) => this.isCardUpToDate(c)).length,
@@ -158,7 +160,7 @@ export class AdminModToolScannerPageComponent {
   protected readonly filteredCards = computed(() => {
     const tab = this.activeTab();
     const allCards = this.cards();
-    if (tab === 'actionable') return allCards.filter((c) => (c.kind === 'new' || c.kind === 'update') && !this.isCardUpToDate(c));
+    if (tab === 'actionable') return allCards.filter((c) => this.isActionableCard(c));
     if (tab === 'new') return allCards.filter((c) => c.kind === 'new' && !this.isCardUpToDate(c));
     if (tab === 'update') return allCards.filter((c) => c.kind === 'update' && !this.isCardUpToDate(c));
     if (tab === 'uptodate') return allCards.filter((c) => this.isCardUpToDate(c));
@@ -167,6 +169,10 @@ export class AdminModToolScannerPageComponent {
 
   protected readonly actionableInCurrentTabCount = computed(() =>
     this.filteredCards().filter((c) => !this.isCardUpToDate(c)).length
+  );
+
+  protected readonly silentUpdateAllInCurrentTabCount = computed(() =>
+    this.getSilentUpdateAllTargets().length
   );
 
   protected readonly activeTabTitle = computed(() => {
@@ -500,7 +506,7 @@ export class AdminModToolScannerPageComponent {
   }
 
   protected async quickUpdate(card: ModToolDiffCard, silent = false): Promise<void> {
-    if (!card.existingPatchId || this.updatingKey()) return;
+    if (!card.existingPatchId || this.updatingKey() || this.batchSilentUpdating()) return;
     const nextVersion = (card.editablePatchVersion ?? card.patchVersion).trim();
     if (!nextVersion) {
       this.status.show('กรุณาระบุ Patch Version ก่อนอัปเดต', 'error');
@@ -511,12 +517,26 @@ export class AdminModToolScannerPageComponent {
     this.status.show('กำลังอัปเดตเวอร์ชัน…');
     try {
       const updateDate = silent ? null : resolveScanUpdateDateIso(this.updateDateMode(), card.updatedAtIso);
-      await this.patchRepo.quickUpdateVersion(
-        card.existingPatchId,
-        nextVersion,
-        updateDate,
-        !silent
-      );
+      const nextTool = (card.patchTool ?? '').trim();
+      if (nextTool) {
+        await this.patchRepo.quickUpdateVersion(
+          card.existingPatchId,
+          nextVersion,
+          updateDate,
+          !silent,
+          nextTool
+        );
+        this.cards.update((list) =>
+          list.map((c) => (c.key === card.key ? { ...c, existingPatchTool: nextTool } : c))
+        );
+      } else {
+        await this.patchRepo.quickUpdateVersion(
+          card.existingPatchId,
+          nextVersion,
+          updateDate,
+          !silent
+        );
+      }
       if (!this.completedKeys().includes(card.key)) {
         this.completedKeys.update((keys) => [...keys, card.key]);
       }
@@ -534,6 +554,101 @@ export class AdminModToolScannerPageComponent {
       this.status.show(error instanceof Error ? error.message : 'ไม่สามารถอัปเดตเวอร์ชันได้', 'error');
     } finally {
       this.updatingKey.set(null);
+    }
+  }
+
+  protected hasPatchToolMismatch(card: ModToolDiffCard): boolean {
+    return hasPatchToolMismatch(card);
+  }
+
+  private isActionableCard(card: ModToolDiffCard): boolean {
+    return ((card.kind === 'new' || card.kind === 'update') && !this.isCardUpToDate(card)) || this.hasPatchToolMismatch(card);
+  }
+
+  private getSilentUpdateAllTargets(): ModToolDiffCard[] {
+    return this.filteredCards().filter(
+      (c) =>
+        Boolean(c.existingPatchId) &&
+        ((c.kind === 'update' && !this.isCardUpToDate(c)) || this.hasPatchToolMismatch(c)) &&
+        Boolean((c.editablePatchVersion ?? c.patchVersion).trim())
+    );
+  }
+
+  protected async batchSilentUpdateAll(): Promise<void> {
+    if (
+      this.scanning() ||
+      this.syncingAcknowledged() ||
+      this.savingAcknowledgedKey() !== null ||
+      this.updatingKey() !== null ||
+      this.batchSilentUpdating()
+    ) {
+      return;
+    }
+    const targets = this.getSilentUpdateAllTargets();
+    if (targets.length === 0) return;
+
+    this.batchSilentUpdating.set(true);
+    this.status.show(`กำลังอัปเดตเงียบ ${targets.length} รายการ…`);
+    try {
+      const updatedCount = await this.patchRepo.batchSilentUpdate(
+        targets.map((c) => {
+          const nextTool = (c.patchTool ?? '').trim();
+          return {
+            id: c.existingPatchId!,
+            patchVersion: (c.editablePatchVersion ?? c.patchVersion).trim(),
+            ...(nextTool ? { patchTool: nextTool } : {})
+          };
+        })
+      );
+      const nextToolByKey = new Map<string, string>();
+      for (const c of targets) {
+        const nextTool = (c.patchTool ?? '').trim();
+        if (nextTool) {
+          nextToolByKey.set(c.key, nextTool);
+        }
+      }
+      if (nextToolByKey.size > 0) {
+        this.cards.update((list) =>
+          list.map((c) => {
+            const nextTool = nextToolByKey.get(c.key);
+            return nextTool ? { ...c, existingPatchTool: nextTool } : c;
+          })
+        );
+      }
+      const completedSet = new Set(this.completedKeys());
+      const newCompleted = targets.map((c) => c.key).filter((k) => !completedSet.has(k));
+      if (newCompleted.length > 0) {
+        this.completedKeys.update((keys) => [...keys, ...newCompleted]);
+      }
+      this.persistState();
+
+      const now = Date.now();
+      const ackUpserts: Record<string, AcknowledgedGameVersion> = {};
+      targets.forEach((c, index) => {
+        if (c.kind === 'update' && !this.isCardUpToDate(c)) {
+          const ackKey = buildAcknowledgedGameKey(c.translatorId, c.gameTitle);
+          ackUpserts[ackKey] = {
+            version: normalizeVersionLine(c.patchVersion),
+            updatedAt: now + index
+          };
+        }
+      });
+
+      if (Object.keys(ackUpserts).length > 0) {
+        try {
+          const nextAck = await this.scanner.saveAcknowledgedDelta(this.acknowledgedVersions(), ackUpserts);
+          this.acknowledgedVersions.set(nextAck);
+          this.status.show(`อัปเดตเงียบแล้ว ${updatedCount} รายการ`, 'success');
+        } catch {
+          this.status.show(`อัปเดตเงียบแล้ว ${updatedCount} รายการ แต่ซิงค์สถานะ Up-to-date ไม่สำเร็จ`, 'error');
+        }
+      } else {
+        this.status.show(`อัปเดตเงียบแล้ว ${updatedCount} รายการ`, 'success');
+      }
+    } catch (error) {
+      this.status.show(error instanceof Error ? error.message : 'ไม่สามารถอัปเดตเงียบได้', 'error');
+    } finally {
+      this.batchSilentUpdating.set(false);
     }
   }
 

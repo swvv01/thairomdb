@@ -202,6 +202,22 @@ export const TABPLAE_PLATFORM_MAP: Record<string, string> = {
   'ps1': 'PSX'
 };
 
+export const MEMORYCARDTH_PLATFORM_MAP: Record<string, string> = {
+  '3ds': '3DS',
+  'gb': 'GB',
+  'gba': 'GBA',
+  'gbc': 'GBC',
+  'gc': 'GC',
+  'nds': 'NDS',
+  'pc': 'PORT',
+  'ps1': 'PSX',
+  'ps2': 'PS2',
+  'psp': 'PSP',
+  'saturn': 'SS',
+  'sfc': 'SFC',
+  'snes': 'SFC'
+};
+
 export const SUPPORTED_MOD_TOOL_PROFILES: readonly ModToolTranslatorProfile[] = [
   {
     shortName: 'monster-plae',
@@ -305,6 +321,20 @@ export const SUPPORTED_MOD_TOOL_PROFILES: readonly ModToolTranslatorProfile[] = 
     directJson: true,
     platformMap: TABPLAE_PLATFORM_MAP,
     patchToolUrlTemplate: 'https://tabplae.pages.dev/game/{id}/'
+  },
+  {
+    shortName: 'MemoryCardTH',
+    scanUrl: 'https://memorycardth.com/dl/_patch/site.json',
+    sortBy: 'updated_at',
+    sortDirection: 'desc',
+    includeFields: ['name', 'platform', 'version', 'milestone', 'cover', 'updated_at'],
+    directJson: true,
+    platformMap: MEMORYCARDTH_PLATFORM_MAP,
+    coverUrlReplace: {
+      from: 'covers/',
+      to: 'https://memorycardth.com/dl/covers/'
+    },
+    patchToolUrlTemplate: 'https://memorycardth.com/index.html#/{name}/0'
   }
 ];
 
@@ -341,6 +371,7 @@ export interface ModToolDiffCard {
   existingPatchId?: string;
   existingVersionLine?: string;
   existingCoverUrl?: string;
+  existingPatchTool?: string;
   editablePatchVersion?: string;
   patchTool?: string;
   updatedAtText?: string;
@@ -629,7 +660,7 @@ export function mapDirectCatalogItems(
       const mappedSystem = platformMap?.[rawPlatform.toLowerCase()] ?? rawPlatform;
 
       const nameText = String(item['name'] ?? '').replace(/\u00b7/g, '-').trim();
-      const rawDescText = String(item['description'] ?? '').replace(/\u00b7/g, '-').trim();
+      const rawDescText = String(item['description'] ?? item['milestone'] ?? '').replace(/\u00b7/g, '-').trim();
       const baseDescText = options?.stripDescriptionFirstLine
         ? stripDescriptionFirstLineText(rawDescText)
         : rawDescText;
@@ -656,6 +687,7 @@ export function mapDirectCatalogItems(
       const coverUrl = resolveDirectCoverUrl(replacedCover, baseUrl);
       const itemId = String(item['id'] ?? '').trim();
       const itemSlug = String(item['slug'] ?? '').trim();
+      const itemName = String(item['name'] ?? '').trim();
       let patchTool: string | undefined;
       if (patchToolUrlTemplate) {
         let resolvedUrl = patchToolUrlTemplate;
@@ -665,7 +697,10 @@ export function mapDirectCatalogItems(
         if (resolvedUrl.includes('{slug}') && itemSlug) {
           resolvedUrl = resolvedUrl.replaceAll('{slug}', encodeURIComponent(itemSlug));
         }
-        if (!resolvedUrl.includes('{id}') && !resolvedUrl.includes('{slug}')) {
+        if (resolvedUrl.includes('{name}') && itemName) {
+          resolvedUrl = resolvedUrl.replaceAll('{name}', encodeURIComponent(itemName));
+        }
+        if (!resolvedUrl.includes('{id}') && !resolvedUrl.includes('{slug}') && !resolvedUrl.includes('{name}')) {
           patchTool = resolvedUrl;
         }
       }
@@ -730,6 +765,16 @@ export function pruneAcknowledgedVersions(
   if (entries.length <= maxEntries) return { ...map };
   entries.sort((a, b) => b[1].updatedAt - a[1].updatedAt);
   return Object.fromEntries(entries.slice(0, maxEntries));
+}
+
+export function hasPatchToolMismatch(
+  card: Pick<ModToolDiffCard, 'existingPatchId' | 'patchTool' | 'existingPatchTool'>
+): boolean {
+  if (!card.existingPatchId) return false;
+  const nextTool = (card.patchTool ?? '').trim();
+  if (!nextTool) return false;
+  const currentTool = (card.existingPatchTool ?? '').trim();
+  return nextTool !== currentTool;
 }
 
 export function diffScannedGames(
@@ -833,6 +878,7 @@ export function diffScannedGames(
         existingPatchId: existing.id,
         existingVersionLine: existingFirstLine,
         existingCoverUrl: existing.coverUrl || '',
+        existingPatchTool: (existing.patchTool ?? '').trim(),
         editablePatchVersion: patchVersion,
         ...sharedMeta
       });
@@ -855,6 +901,7 @@ export function diffScannedGames(
       existingPatchId: existing.id,
       existingVersionLine: existingFirstLine,
       existingCoverUrl: existing.coverUrl || '',
+      existingPatchTool: (existing.patchTool ?? '').trim(),
       editablePatchVersion: patchVersion || existing.patchVersion || '',
       ...sharedMeta
     });

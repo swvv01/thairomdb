@@ -145,7 +145,13 @@ export class PatchRepository {
     }
   }
 
-  async quickUpdateVersion(id: string, patchVersion: string, updateDate: string | null, haveUpdateFlag: boolean): Promise<void> {
+  async quickUpdateVersion(
+    id: string,
+    patchVersion: string,
+    updateDate: string | null,
+    haveUpdateFlag: boolean,
+    patchTool?: string
+  ): Promise<void> {
     try {
       const updates: Record<string, unknown> = {
         [`${this.patches}/${id}/patchVersion`]: patchVersion.trim(),
@@ -154,12 +160,44 @@ export class PatchRepository {
       if (updateDate) {
         updates[`${this.patches}/${id}/updateDate`] = updateDate;
       }
+      const cleanTool = clean(removeFacebookReference(patchTool ?? ''));
+      if (cleanTool) {
+        updates[`${this.patches}/${id}/patchTool`] = cleanTool;
+      }
       await update(ref(this.database), updates);
     } catch (error) {
       if (this.isPermissionDenied(error)) {
         throw new RepositoryError('ไม่มีสิทธิ์แก้ไขแพตช์: ตรวจสอบว่า UID นี้อยู่ใน admins และ deploy Firestore Rules แล้ว', 'update');
       }
       throw new RepositoryError('ไม่สามารถอัปเดตเวอร์ชันแพตช์ได้', 'update');
+    }
+  }
+
+  async batchSilentUpdate(
+    items: ReadonlyArray<{ id: string; patchVersion: string; patchTool?: string }>
+  ): Promise<number> {
+    try {
+      const updates: Record<string, unknown> = {};
+      let count = 0;
+      for (const item of items) {
+        const version = item.patchVersion.trim();
+        if (!item.id || !version) continue;
+        updates[`${this.patches}/${item.id}/patchVersion`] = version;
+        updates[`${this.patches}/${item.id}/haveUpdateFlag`] = false;
+        const cleanTool = clean(removeFacebookReference(item.patchTool ?? ''));
+        if (cleanTool) {
+          updates[`${this.patches}/${item.id}/patchTool`] = cleanTool;
+        }
+        count += 1;
+      }
+      if (count === 0) return 0;
+      await update(ref(this.database), updates);
+      return count;
+    } catch (error) {
+      if (this.isPermissionDenied(error)) {
+        throw new RepositoryError('ไม่มีสิทธิ์แก้ไขแพตช์: ตรวจสอบว่า UID นี้อยู่ใน admins และ deploy Firestore Rules แล้ว', 'update');
+      }
+      throw new RepositoryError('ไม่สามารถอัปเดตแพตช์แบบเงียบได้', 'update');
     }
   }
 

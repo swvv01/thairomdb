@@ -195,11 +195,19 @@
         @if (cards().length > 0) {
         <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
           <button type="button" class="scanner-btn" (click)="markAllTabUpToDate()"
-            [disabled]="actionableInCurrentTabCount() === 0 || scanning() || syncingAcknowledged() || savingAcknowledgedKey() !== null"
+            [disabled]="actionableInCurrentTabCount() === 0 || scanning() || syncingAcknowledged() || savingAcknowledgedKey() !== null || updatingKey() !== null || batchSilentUpdating()"
             [attr.aria-busy]="savingAcknowledgedKey() === '__all__'">
             <i class="fa-solid fa-check-double mr-1" aria-hidden="true"></i>Up-to-date ทั้งหมด
           </button>
-          <button type="button" class="scanner-btn ml-auto" (click)="clearResults()" [disabled]="scanning()">
+          <button type="button" class="scanner-btn" (click)="batchSilentUpdateAll()"
+            [disabled]="silentUpdateAllInCurrentTabCount() === 0 || scanning() || syncingAcknowledged() || savingAcknowledgedKey() !== null || updatingKey() !== null || batchSilentUpdating()"
+            [attr.aria-busy]="batchSilentUpdating()">
+            <i class="fa-solid mr-1" [class.fa-bell-slash]="!batchSilentUpdating()"
+              [class.fa-circle-notch]="batchSilentUpdating()" [class.fa-spin]="batchSilentUpdating()"
+              aria-hidden="true"></i>
+            {{ batchSilentUpdating() ? 'กำลังอัปเดตเงียบ…' : 'อัปเดตเงียบทั้งหมด (' + silentUpdateAllInCurrentTabCount() + ')' }}
+          </button>
+          <button type="button" class="scanner-btn ml-auto" (click)="clearResults()" [disabled]="scanning() || batchSilentUpdating()">
             ล้างผลสแกน
           </button>
         </div>
@@ -224,6 +232,10 @@
 
             @if (isCardUpToDate(card) && card.kind !== 'existing') {
             <span class="status-badge">Up-to-date</span>
+            }
+
+            @if (hasPatchToolMismatch(card)) {
+            <span class="status-badge status-badge--update">Patch Tool ไม่ตรง</span>
             }
 
             @if (isCompleted(card.key)) {
@@ -278,6 +290,17 @@
                 <strong>{{ card.existingVersionLine || '-' }}</strong>
               </div>
               }
+
+              @if (hasPatchToolMismatch(card)) {
+              <div>
+                <span class="diff-card__label">Patch Tool ใน DB:</span>
+                <span class="break-all">{{ card.existingPatchTool || '-' }}</span>
+              </div>
+              <div>
+                <span class="diff-card__label">Patch Tool ใหม่:</span>
+                <strong class="break-all">{{ card.patchTool }}</strong>
+              </div>
+              }
             </div>
           </div>
 
@@ -315,14 +338,14 @@
             <div class="flex flex-wrap gap-2">
               @if (card.kind !== 'new') {
               <button type="button" class="scanner-btn scanner-btn--primary" (click)="quickUpdate(card)"
-                [disabled]="updatingKey() === card.key" [attr.aria-busy]="updatingKey() === card.key">
+                [disabled]="updatingKey() === card.key || batchSilentUpdating()" [attr.aria-busy]="updatingKey() === card.key">
                 <i class="fa-solid mr-1" [class.fa-check]="updatingKey() !== card.key"
                   [class.fa-circle-notch]="updatingKey() === card.key" [class.fa-spin]="updatingKey() === card.key"
                   aria-hidden="true"></i>
                 {{ updatingKey() === card.key ? 'กำลังอัปเดต…' : 'อัปเดตเลย' }}
               </button>
               <button type="button" class="scanner-btn" (click)="quickUpdate(card, true)"
-                [disabled]="updatingKey() === card.key" [attr.aria-busy]="updatingKey() === card.key">
+                [disabled]="updatingKey() === card.key || batchSilentUpdating()" [attr.aria-busy]="updatingKey() === card.key">
                 <i class="fa-solid fa-bell-slash mr-1" aria-hidden="true"></i>อัปเดตเงียบ
               </button>
               }

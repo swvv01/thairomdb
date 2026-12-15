@@ -16,6 +16,7 @@ import {
   extractDescriptionAfterMarkers,
   formatCardDateTime,
   formatSourceRelativePath,
+  hasPatchToolMismatch,
   mapDirectCatalogItems,
   mergeScannedGames,
   normalizeGameTitleKey,
@@ -878,5 +879,159 @@ describe('ModToolScannerService', () => {
         patchTool: 'https://tabplae.pages.dev/game/gbc-custom-th/'
       }
     ]);
+  });
+
+  it('maps MemoryCardTH site.json items with milestone description, coverUrlReplace, platformMap, and {name} patchTool URL', () => {
+    const translator: Translator = { id: 'mcth', name: 'MemoryCardTH', shortName: 'memorycardth' };
+    const profile = service.findTranslatorProfile(translator);
+
+    expect(profile?.scanUrl).toBe('https://memorycardth.com/dl/_patch/site.json');
+    expect(profile?.sortBy).toBe('updated_at');
+    expect(profile?.sortDirection).toBe('desc');
+
+    const mapped = mapDirectCatalogItems(
+      [
+        {
+          name: 'Shaman King Card Game: Chou Senjiryakketsu 3',
+          platform: 'PS1',
+          version: 'V1.2',
+          milestone: '🃏 V1.2 (14 ธ.ค. 2026) คู่แข่งครบ 1,646 คนพูดไทยแล้ว · ถ้วยรางวัล 21 ถ้วย',
+          cover: 'covers/shamanking_csr3_gba.jpg',
+          updated_at: '2026-12-14 23:53'
+        },
+        {
+          name: 'Tokimeki Memorial',
+          platform: 'SNES',
+          version: '',
+          milestone: '',
+          cover: 'covers/tokimeki_snes.jpg'
+        },
+        {
+          name: 'Sakura Wars',
+          platform: 'Saturn',
+          version: 'V1.0',
+          milestone: '',
+          cover: 'covers/sakura_ss.jpg'
+        },
+        {
+          name: 'PC Port Game',
+          platform: 'PC',
+          version: 'V0.9 BETA',
+          milestone: 'เบต้าทดสอบ',
+          cover: 'covers/pc_port.jpg'
+        }
+      ],
+      profile!.scanUrl!,
+      profile?.platformMap,
+      profile?.patchToolUrlTemplate,
+      {
+        coverUrlReplace: profile?.coverUrlReplace
+      }
+    );
+
+    expect(mapped).toEqual([
+      {
+        gameTitle: 'Shaman King Card Game: Chou Senjiryakketsu 3',
+        system: 'PSX',
+        patchVersion: 'V1.2\n🃏 V1.2 (14 ธ.ค. 2026) คู่แข่งครบ 1,646 คนพูดไทยแล้ว - ถ้วยรางวัล 21 ถ้วย',
+        coverUrl: 'https://memorycardth.com/dl/covers/shamanking_csr3_gba.jpg',
+        patchTool: 'https://memorycardth.com/index.html#/Shaman%20King%20Card%20Game%3A%20Chou%20Senjiryakketsu%203/0',
+        updatedAtText: '2026-12-14 23:53',
+        updatedAtIso: new Date('2026-12-14 23:53').toISOString()
+      },
+      {
+        gameTitle: 'Tokimeki Memorial',
+        system: 'SFC',
+        patchVersion: '',
+        coverUrl: 'https://memorycardth.com/dl/covers/tokimeki_snes.jpg',
+        patchTool: 'https://memorycardth.com/index.html#/Tokimeki%20Memorial/0'
+      },
+      {
+        gameTitle: 'Sakura Wars',
+        system: 'SS',
+        patchVersion: 'V1.0',
+        coverUrl: 'https://memorycardth.com/dl/covers/sakura_ss.jpg',
+        patchTool: 'https://memorycardth.com/index.html#/Sakura%20Wars/0'
+      },
+      {
+        gameTitle: 'PC Port Game',
+        system: 'PORT',
+        patchVersion: 'V0.9 BETA\nเบต้าทดสอบ',
+        coverUrl: 'https://memorycardth.com/dl/covers/pc_port.jpg',
+        patchTool: 'https://memorycardth.com/index.html#/PC%20Port%20Game/0'
+      }
+    ]);
+  });
+
+  it('detects patchTool mismatch for existing and update cards via hasPatchToolMismatch', () => {
+    const cards = diffScannedGames(
+      { id: 't1', shortName: 'monster-plae', name: 'Monster Plae' },
+      [
+        {
+          gameTitle: 'Game A',
+          system: 'GBA',
+          patchVersion: 'v1.0',
+          coverUrl: '',
+          patchTool: 'https://monster-plae.pages.dev/?game=a'
+        },
+        {
+          gameTitle: 'Game B',
+          system: 'GBA',
+          patchVersion: 'v2.0',
+          coverUrl: '',
+          patchTool: 'https://monster-plae.pages.dev/?game=b'
+        }
+      ],
+      [
+        {
+          id: 'p1',
+          updateDate: '2026-01-01T00:00:00.000Z',
+          haveUpdateFlag: false,
+          patchVersion: 'v1.0',
+          playTime: null,
+          playTimeFull: null,
+          gameTitle: 'Game A',
+          system: 'GBA',
+          translatorId: 't1',
+          translatedBy: 'Monster Plae',
+          patchTool: 'https://monster-plae.pages.dev/',
+          tags: [],
+          coverUrl: '',
+          patchFileUrl: '',
+          patchedRomUrl: '',
+          referenceText: '',
+          referenceUrl: '',
+          walkthroughUrl: ''
+        },
+        {
+          id: 'p2',
+          updateDate: '2026-01-01T00:00:00.000Z',
+          haveUpdateFlag: false,
+          patchVersion: 'v1.0',
+          playTime: null,
+          playTimeFull: null,
+          gameTitle: 'Game B',
+          system: 'GBA',
+          translatorId: 't1',
+          translatedBy: 'Monster Plae',
+          patchTool: 'https://monster-plae.pages.dev/?game=b',
+          tags: [],
+          coverUrl: '',
+          patchFileUrl: '',
+          patchedRomUrl: '',
+          referenceText: '',
+          referenceUrl: '',
+          walkthroughUrl: ''
+        }
+      ]
+    );
+
+    expect(cards[0].kind).toBe('existing');
+    expect(cards[0].existingPatchTool).toBe('https://monster-plae.pages.dev/');
+    expect(hasPatchToolMismatch(cards[0])).toBeTrue();
+
+    expect(cards[1].kind).toBe('update');
+    expect(cards[1].existingPatchTool).toBe('https://monster-plae.pages.dev/?game=b');
+    expect(hasPatchToolMismatch(cards[1])).toBeFalse();
   });
 });
