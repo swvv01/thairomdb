@@ -38,6 +38,7 @@ export class AdminModToolScannerPageComponent {
   private readonly status = inject(StatusMessageService);
   private readonly location = inject(Location);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly hostRef = inject<ElementRef<HTMLElement>>(ElementRef);
 
   protected readonly translators = signal<Translator[]>([]);
   protected readonly modToolTranslators = computed(() =>
@@ -622,7 +623,9 @@ export class AdminModToolScannerPageComponent {
           }
         }
       );
+      const previousList = this.filteredCards();
       this.acknowledgedVersions.set(next);
+      this.scrollToNextCardAfterRemoval(card.key, previousList);
       if (!silentFeedback) {
         this.status.show('บันทึก Up-to-date สำเร็จ', 'success');
       }
@@ -645,7 +648,9 @@ export class AdminModToolScannerPageComponent {
     this.status.show('กำลังยกเลิกสถานะ Up-to-date…');
     try {
       const next = await this.scanner.saveAcknowledgedDelta(this.acknowledgedVersions(), {}, [ackKey]);
+      const previousList = this.filteredCards();
       this.acknowledgedVersions.set(next);
+      this.scrollToNextCardAfterRemoval(card.key, previousList);
       this.status.show('ยกเลิก Up-to-date สำเร็จ', 'success');
     } catch (error) {
       this.status.show(error instanceof Error ? error.message : 'ไม่สามารถยกเลิกสถานะ Up-to-date ได้', 'error');
@@ -710,6 +715,19 @@ export class AdminModToolScannerPageComponent {
 
   protected onPreviewImageError(cardKey: string): void {
     this.previewFailed.add(cardKey);
+  }
+
+  private scrollToNextCardAfterRemoval(removedKey: string, previousList: readonly ModToolDiffCard[]): void {
+    const removedIndex = previousList.findIndex((c) => c.key === removedKey);
+    if (removedIndex < 0) return;
+    const nextList = this.filteredCards();
+    if (nextList.length === 0 || nextList.some((c) => c.key === removedKey)) return;
+    const targetCard = nextList[Math.min(removedIndex, nextList.length - 1)];
+    setTimeout(() => {
+      const cards = Array.from(this.hostRef.nativeElement.querySelectorAll<HTMLElement>('[data-card-key]'));
+      const targetEl = cards.find((el) => el.getAttribute('data-card-key') === targetCard.key);
+      targetEl?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    }, 0);
   }
 
   private markOpened(cardKey: string): void {

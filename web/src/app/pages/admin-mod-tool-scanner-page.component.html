@@ -212,7 +212,7 @@
         } @else {
         <div class="mt-4 grid gap-4">
         @for (card of filteredCards(); track card.key) {
-        <section class="diff-card">
+        <section class="diff-card" [attr.data-card-key]="card.key">
           <div class="diff-card__badges">
             @if (card.kind === 'new') {
             <span class="status-badge status-badge--new">เกมใหม่</span>

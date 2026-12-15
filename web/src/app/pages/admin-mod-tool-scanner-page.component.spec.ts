@@ -675,4 +675,50 @@ describe('AdminModToolScannerPageComponent', () => {
       })
     ).toBeNull();
   });
+
+  it('scrolls to the next remaining card without focusing when a card is marked up-to-date', async () => {
+    const internals = component as unknown as {
+      cards: { set: (v: unknown[]) => void };
+      activeTab: { set: (v: string) => void };
+      markCardUpToDate: (c: unknown) => Promise<boolean>;
+    };
+    const cardA = {
+      key: 'new:t1:a',
+      kind: 'new',
+      translatorId: 't1',
+      translatorName: 'Team',
+      translatorShortName: 'team',
+      gameTitle: 'Game A',
+      system: 'GBA',
+      patchVersion: 'v1.0',
+      coverUrl: ''
+    };
+    const cardB = {
+      key: 'new:t1:b',
+      kind: 'new',
+      translatorId: 't1',
+      translatorName: 'Team',
+      translatorShortName: 'team',
+      gameTitle: 'Game B',
+      system: 'GBA',
+      patchVersion: 'v1.0',
+      coverUrl: ''
+    };
+    internals.cards.set([cardA, cardB]);
+    internals.activeTab.set('actionable');
+    fixture.detectChanges();
+
+    const host = fixture.nativeElement as HTMLElement;
+    const cardBEl = host.querySelector<HTMLElement>('[data-card-key="new:t1:b"]');
+    expect(cardBEl).toBeTruthy();
+    const scrollSpy = cardBEl ? spyOn(cardBEl, 'scrollIntoView') : null;
+    const focusSpy = cardBEl ? spyOn(cardBEl, 'focus') : null;
+
+    await internals.markCardUpToDate(cardA);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(scrollSpy).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' });
+    expect(focusSpy).not.toHaveBeenCalled();
+  });
 });
