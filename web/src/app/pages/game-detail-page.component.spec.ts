@@ -1,5 +1,6 @@
 import { Location } from '@angular/common';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Title } from '@angular/platform-browser';
 import { ActivatedRoute, convertToParamMap, ParamMap, provideRouter, Router } from '@angular/router';
 import { BehaviorSubject, of } from 'rxjs';
 import { GameDetailPageComponent } from './game-detail-page.component';
@@ -131,5 +132,19 @@ describe('GameDetailPageComponent', () => {
 
     expect(fixture.nativeElement.querySelector('.game-detail-page__empty')).not.toBeNull();
     expect(fixture.nativeElement.textContent).toContain('ไม่พบข้อมูลเกมที่ต้องการ');
+  });
+
+  it('sets document title to game title with system and restores on not-found or destroy', async () => {
+    const titleService = TestBed.inject(Title);
+    expect(titleService.getTitle()).toBe('Chrono Trigger [SFC] - THAI ROM DB');
+
+    getByIdSpy.and.resolveTo({ ...samplePatch, system: '' });
+    paramMapSubject.next(convertToParamMap({ gameid: 'game-no-sys' }));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(titleService.getTitle()).toBe('Chrono Trigger - THAI ROM DB');
+
+    fixture.destroy();
+    expect(titleService.getTitle()).not.toContain('Chrono Trigger');
   });
 });

@@ -1,5 +1,6 @@
 import { Location } from '@angular/common';
-import { Component, inject, signal } from '@angular/core';
+import { Component, OnDestroy, inject, signal } from '@angular/core';
+import { Title } from '@angular/platform-browser';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Patch, Tag, Translator } from '../models/patch.models';
 import { PatchRepository } from '../repositories/patch.repository';
@@ -16,15 +17,18 @@ import { AuthService } from '../services/auth.service';
   templateUrl: './game-detail-page.component.html',
   styleUrl: './game-detail-page.component.css'
 })
-export class GameDetailPageComponent {
+export class GameDetailPageComponent implements OnDestroy {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly location = inject(Location);
+  private readonly titleService = inject(Title);
   private readonly patchRepository = inject(PatchRepository);
   private readonly systemRepository = inject(SystemRepository);
   private readonly translatorRepository = inject(TranslatorRepository);
   private readonly tagRepository = inject(TagRepository);
   protected readonly auth = inject(AuthService);
+
+  private readonly defaultTitle = this.titleService.getTitle();
 
   protected readonly patch = signal<Patch | null>(null);
   protected readonly loading = signal(true);
@@ -56,6 +60,10 @@ export class GameDetailPageComponent {
     });
   }
 
+  ngOnDestroy(): void {
+    this.titleService.setTitle(this.defaultTitle);
+  }
+
   protected goBack(): void {
     const navId = typeof window !== 'undefined' ? (window.history.state as { navigationId?: number } | null)?.navigationId : undefined;
     if (typeof navId === 'number' && navId > 1) {
@@ -78,6 +86,7 @@ export class GameDetailPageComponent {
       this.loading.set(false);
       this.notFound.set(true);
       this.error.set(false);
+      this.titleService.setTitle(this.defaultTitle);
       return;
     }
 
@@ -90,14 +99,25 @@ export class GameDetailPageComponent {
       if (this.currentGameId !== gameId) return;
       if (found) {
         this.patch.set(found);
+        const gameTitle = found.gameTitle.trim();
+        const system = found.system.trim();
+        if (gameTitle) {
+          this.titleService.setTitle(
+            system ? `${gameTitle} [${system}] - THAI ROM DB` : `${gameTitle} - THAI ROM DB`
+          );
+        } else {
+          this.titleService.setTitle(this.defaultTitle);
+        }
       } else {
         this.patch.set(null);
         this.notFound.set(true);
+        this.titleService.setTitle(this.defaultTitle);
       }
     } catch {
       if (this.currentGameId !== gameId) return;
       this.patch.set(null);
       this.error.set(true);
+      this.titleService.setTitle(this.defaultTitle);
     } finally {
       if (this.currentGameId === gameId) {
         this.loading.set(false);
