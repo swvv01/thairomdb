@@ -31,7 +31,7 @@ describe('AdminPostSummaryPageComponent', () => {
   let statusMessageService: StatusMessageService;
 
   const mockTranslators: Translator[] = [
-    { id: 't1', shortName: 'TN1', name: 'ทีมแปลที่หนึ่ง' },
+    { id: 't1', shortName: 'TN1', name: 'ทีมแปลที่หนึ่ง', link: 'https://facebook.com/team1' },
     { id: 't2', shortName: 'TN2', name: 'ทีมแปลที่สอง' }
   ];
 
@@ -210,12 +210,12 @@ describe('AdminPostSummaryPageComponent', () => {
     expect(withCovers[0].id).toBe('p1');
   });
 
-  it('should group games under the translator full name with game count', () => {
+  it('should group games under the translator full name with game count, translator link when present, and website link before hashtags', () => {
     const text = (component as unknown as { postSummaryText: () => string }).postSummaryText();
-    expect(text).toContain('ทีมแปลที่หนึ่ง (1 เกม)');
-    expect(text).toContain('ทีมแปลที่สอง (1 เกม)');
+    expect(text).toContain('ทีมแปลที่หนึ่ง (1 เกม)\n🔗 https://facebook.com/team1\n- Final Fantasy VII [PS1] ✨');
+    expect(text).toContain('ทีมแปลที่สอง (1 เกม)\n- Chrono Trigger [SNES] 🔄');
     expect(text).not.toContain('🕹️ ทีมแปลที่หนึ่ง');
-    expect(text).toContain('#THAIRomDB #เกมแปลไทย #ไทยรอม #RetroGaming');
+    expect(text).toContain('🔗 เยี่ยมชมเว็บไซต์ได้ที่: https://thairomdb.pages.dev\n\n#THAIRomDB #เกมแปลไทย #ไทยรอม #RetroGaming');
   });
 
   it('should include older games when preset 3d or 7d is selected', () => {
@@ -310,20 +310,6 @@ describe('AdminPostSummaryPageComponent', () => {
 
     await (component as unknown as { copyText: () => Promise<void> }).copyText();
     expect(statusMessageService.show).toHaveBeenCalledWith('คัดลอกข้อความสำเร็จ', 'success');
-  });
-
-  it('should copy comment link to clipboard and show success toast', async () => {
-    spyOn(statusMessageService, 'show');
-    if (!navigator.clipboard) {
-      (navigator as unknown as { clipboard: { writeText: (text: string) => Promise<void> } }).clipboard = {
-        writeText: jasmine.createSpy('writeText').and.resolveTo()
-      };
-    } else {
-      spyOn(navigator.clipboard, 'writeText').and.resolveTo();
-    }
-
-    await (component as unknown as { copyCommentLink: () => Promise<void> }).copyCommentLink();
-    expect(statusMessageService.show).toHaveBeenCalledWith('คัดลอกลิงก์สำหรับคอมเมนต์เรียบร้อยแล้ว', 'success');
   });
 
   it('should calculate square grid dimensions correctly for items plus branding slot', () => {

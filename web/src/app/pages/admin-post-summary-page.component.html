@@ -229,16 +229,6 @@
         aria-label="ข้อความสรุปสำหรับโพสต์ Facebook"></textarea>
 
       <div class="bottom-actions">
-        <button type="button" class="button comment-btn mr-2" [class.comment-btn--success]="copiedCommentLink()"
-          (click)="copyCommentLink()" title="คัดลอกลิงก์ https://thairomdb.pages.dev ไปวางในคอมเมนต์แรก">
-          @if (copiedCommentLink()) {
-          <i class="fa-solid fa-check" aria-hidden="true"></i>
-          <span>คัดลอกลิงก์แล้ว!</span>
-          } @else {
-          <i class="fa-solid fa-link" aria-hidden="true"></i>
-          <span>คัดลอกลิงก์คอมเมนต์</span>
-          }
-        </button>
         <button type="button" class="button copy-btn" [class.copy-btn--success]="copied()" (click)="copyText()">
           @if (copied()) {
           <i class="fa-solid fa-check" aria-hidden="true"></i>

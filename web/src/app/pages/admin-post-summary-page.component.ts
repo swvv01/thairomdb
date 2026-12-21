@@ -21,6 +21,7 @@ export const DEFAULT_FADE_START_COLUMN = 2;
 
 interface TranslatorGroup {
   translatorName: string;
+  translatorLink?: string;
   games: Patch[];
 }
 
@@ -640,8 +641,7 @@ export class AdminPostSummaryPageComponent implements OnInit, OnDestroy {
   protected readonly loading = signal(true);
   protected readonly copied = signal(false);
 
-  protected readonly commentLink = 'https://thairomdb.pages.dev';
-  protected readonly copiedCommentLink = signal(false);
+  protected readonly websiteUrl = 'https://thairomdb.pages.dev';
 
   protected readonly generatingImage = signal(false);
   protected readonly previewImageUrl = signal<string | null>(null);
@@ -875,20 +875,24 @@ export class AdminPostSummaryPageComponent implements OnInit, OnDestroy {
       translatorsMap.set(t.id, t);
     }
 
-    const groupsMap = new Map<string, Patch[]>();
+    const groupsMap = new Map<string, { translatorLink?: string; games: Patch[] }>();
 
     for (const patch of this.filteredPatches()) {
       const translator = translatorsMap.get(patch.translatorId);
       const name = (translator?.name || translator?.shortName || patch.translatedBy || 'ไม่ระบุทีมแปล').trim();
-      const existing = groupsMap.get(name) ?? [];
-      existing.push(patch);
+      const link = translator?.link?.trim();
+      const existing = groupsMap.get(name) ?? { translatorLink: undefined, games: [] };
+      if (!existing.translatorLink && link) {
+        existing.translatorLink = link;
+      }
+      existing.games.push(patch);
       groupsMap.set(name, existing);
     }
 
     const result: TranslatorGroup[] = [];
-    for (const [translatorName, games] of groupsMap.entries()) {
-      games.sort(comparePatchesByNewestAndPriority);
-      result.push({ translatorName, games });
+    for (const [translatorName, entry] of groupsMap.entries()) {
+      entry.games.sort(comparePatchesByNewestAndPriority);
+      result.push({ translatorName, translatorLink: entry.translatorLink, games: entry.games });
     }
 
     result.sort((a, b) => b.games.length - a.games.length || a.translatorName.localeCompare(b.translatorName, 'th', { sensitivity: 'base' }));
@@ -928,10 +932,14 @@ export class AdminPostSummaryPageComponent implements OnInit, OnDestroy {
         const statusEmoji = game.haveUpdateFlag ? '🔄' : '✨';
         return `- ${game.gameTitle} [${game.system}] ${statusEmoji}`;
       }).join('\n');
-      return `${g.translatorName} (${g.games.length} เกม)\n${games}`;
+      const headerLine = `${g.translatorName} (${g.games.length} เกม)`;
+      if (g.translatorLink) {
+        return `${headerLine}\n🔗 ${g.translatorLink}\n${games}`;
+      }
+      return `${headerLine}\n${games}`;
     }).join('\n\n');
 
-    return `${header}\n\n${body}\n\n#THAIRomDB #เกมแปลไทย #ไทยรอม #RetroGaming`;
+    return `${header}\n\n${body}\n\n🔗 เยี่ยมชมเว็บไซต์ได้ที่: ${this.websiteUrl}\n\n#THAIRomDB #เกมแปลไทย #ไทยรอม #RetroGaming`;
   });
 
   protected async copyText(): Promise<void> {
@@ -958,29 +966,6 @@ export class AdminPostSummaryPageComponent implements OnInit, OnDestroy {
       }, 2500);
     } catch {
       this.statusMessageService.show('ไม่สามารถคัดลอกข้อความได้ กรุณากดเลือกข้อความและคัดลอกด้วยตนเอง', 'error');
-    }
-  }
-
-  protected async copyCommentLink(): Promise<void> {
-    try {
-      if (typeof navigator !== 'undefined' && navigator.clipboard) {
-        await navigator.clipboard.writeText(this.commentLink);
-      } else {
-        const textarea = document.createElement('textarea');
-        textarea.value = this.commentLink;
-        document.body.appendChild(textarea);
-        textarea.select();
-        document.execCommand('copy');
-        document.body.removeChild(textarea);
-      }
-
-      this.copiedCommentLink.set(true);
-      this.statusMessageService.show('คัดลอกลิงก์สำหรับคอมเมนต์เรียบร้อยแล้ว', 'success');
-      setTimeout(() => {
-        this.copiedCommentLink.set(false);
-      }, 2500);
-    } catch {
-      this.statusMessageService.show('ไม่สามารถคัดลอกลิงก์ได้', 'error');
     }
   }
 

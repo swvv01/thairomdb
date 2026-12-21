@@ -187,7 +187,7 @@ export class AdminPatchPageComponent implements OnInit, AfterViewInit {
     {
       id: 'walkthrough',
       label: 'บทสรุป',
-      icon: 'fa-solid fa-link',
+      icon: 'fa-solid fa-book-open',
       targetId: 'section-walkthrough',
       focusSelector: 'input[formControlName="walkthroughUrl"]'
     },

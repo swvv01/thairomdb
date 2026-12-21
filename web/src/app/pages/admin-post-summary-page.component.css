@@ -246,7 +246,6 @@
 }
 
 .copy-btn,
-.comment-btn,
 .generate-btn,
 .download-btn,
 .crop-btn,
@@ -273,16 +272,6 @@
   color: var(--color-surface);
 }
 
-.comment-btn {
-  background: var(--color-surface-light);
-  color: var(--color-text);
-}
-
-.comment-btn--success {
-  background: var(--color-brand);
-  color: var(--color-surface);
-}
-
 .generate-btn {
   background: var(--color-surface-light);
   color: var(--color-text);
@@ -304,7 +293,6 @@
 }
 
 .copy-btn:hover:not(:disabled),
-.comment-btn:hover:not(:disabled),
 .generate-btn:hover:not(:disabled),
 .download-btn:hover:not(:disabled),
 .crop-btn:hover:not(:disabled),
@@ -323,7 +311,6 @@
 }
 
 .copy-btn:active:not(:disabled),
-.comment-btn:active:not(:disabled),
 .generate-btn:active:not(:disabled),
 .download-btn:active:not(:disabled),
 .crop-btn:active:not(:disabled),
@@ -333,7 +320,6 @@
 }
 
 .copy-btn:disabled,
-.comment-btn:disabled,
 .generate-btn:disabled,
 .download-btn:disabled,
 .crop-btn:disabled,
@@ -671,7 +657,6 @@
   .bottom-actions .crop-btn,
   .bottom-actions .reset-crop-btn,
   .bottom-actions .download-btn,
-  .bottom-actions .comment-btn,
   .bottom-actions .copy-btn {
     width: 100%;
     justify-content: center;
