@@ -83,7 +83,8 @@
           </label>
           <select id="update-date-mode-select" class="scanner-input"
             (change)="onUpdateDateModeChange($any($event.target).value)" [disabled]="scanning()">
-            <option value="source" [selected]="updateDateMode() === 'source'">ตามวันที่อัปเดตของเว็บ (แนะนำ)</option>
+            <option value="auto" [selected]="updateDateMode() === 'auto'">อัตโนมัติ - เกมใหม่ถ้าไม่ใช่วันนี้ใช้ปัจจุบัน (แนะนำ)</option>
+            <option value="source" [selected]="updateDateMode() === 'source'">ตามวันที่อัปเดตของเว็บ</option>
             <option value="now" [selected]="updateDateMode() === 'now'">ปัจจุบัน</option>
             <option value="yesterday" [selected]="updateDateMode() === 'yesterday'">เมื่อวาน (23:59)</option>
             <option value="tomorrow" [selected]="updateDateMode() === 'tomorrow'">พรุ่งนี้ (00:00)</option>

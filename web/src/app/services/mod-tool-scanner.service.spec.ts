@@ -602,10 +602,18 @@ describe('ModToolScannerService', () => {
     ]);
   });
 
-  it('resolves update date ISO for source, now, yesterday 23:59, and tomorrow 00:00', () => {
+  it('resolves update date ISO for auto, source, now, yesterday 23:59, and tomorrow 00:00', () => {
     const now = new Date(2026, 11, 10, 14, 30, 0, 0);
     const sourceIso = '2026-12-04T12:29:17.000Z';
+    const sameDayIso = new Date(2026, 11, 10, 8, 15, 0, 0).toISOString();
+    const futureDayIso = new Date(2026, 11, 11, 9, 0, 0, 0).toISOString();
 
+    expect(resolveScanUpdateDateIso('auto', sourceIso, now, 'new')).toBe(now.toISOString());
+    expect(resolveScanUpdateDateIso('auto', futureDayIso, now, 'new')).toBe(now.toISOString());
+    expect(resolveScanUpdateDateIso('auto', undefined, now, 'new')).toBe(now.toISOString());
+    expect(resolveScanUpdateDateIso('auto', sameDayIso, now, 'new')).toBe(sameDayIso);
+    expect(resolveScanUpdateDateIso('auto', sourceIso, now, 'update')).toBe(sourceIso);
+    expect(resolveScanUpdateDateIso('auto', undefined, now, 'update')).toBe(now.toISOString());
     expect(resolveScanUpdateDateIso('source', sourceIso, now)).toBe(sourceIso);
     expect(resolveScanUpdateDateIso('source', undefined, now)).toBe(now.toISOString());
     expect(resolveScanUpdateDateIso('now', sourceIso, now)).toBe(now.toISOString());

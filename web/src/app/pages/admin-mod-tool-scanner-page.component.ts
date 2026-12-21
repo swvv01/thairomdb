@@ -304,7 +304,15 @@ export class AdminModToolScannerPageComponent {
   }
 
   protected onUpdateDateModeChange(rawValue: string): void {
-    if (rawValue !== 'source' && rawValue !== 'now' && rawValue !== 'yesterday' && rawValue !== 'tomorrow') return;
+    if (
+      rawValue !== 'auto' &&
+      rawValue !== 'source' &&
+      rawValue !== 'now' &&
+      rawValue !== 'yesterday' &&
+      rawValue !== 'tomorrow'
+    ) {
+      return;
+    }
     this.updateDateMode.set(rawValue);
     this.scanner.saveUpdateDateMode(rawValue);
   }
@@ -488,7 +496,7 @@ export class AdminModToolScannerPageComponent {
   }
 
   protected openAddTab(card: ModToolDiffCard): void {
-    const updateDate = resolveScanUpdateDateIso(this.updateDateMode(), card.updatedAtIso);
+    const updateDate = resolveScanUpdateDateIso(this.updateDateMode(), card.updatedAtIso, undefined, card.kind);
     const token = this.scanner.savePrefill({
       cardKey: card.key,
       translatorId: card.translatorId,
@@ -516,7 +524,7 @@ export class AdminModToolScannerPageComponent {
     this.updatingKey.set(card.key);
     this.status.show('กำลังอัปเดตเวอร์ชัน…');
     try {
-      const updateDate = silent ? null : resolveScanUpdateDateIso(this.updateDateMode(), card.updatedAtIso);
+      const updateDate = silent ? null : resolveScanUpdateDateIso(this.updateDateMode(), card.updatedAtIso, undefined, card.kind);
       const nextTool = (card.patchTool ?? '').trim();
       if (nextTool) {
         await this.patchRepo.quickUpdateVersion(

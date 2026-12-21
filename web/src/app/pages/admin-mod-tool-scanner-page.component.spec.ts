@@ -23,7 +23,7 @@ describe('AdminModToolScannerPageComponent', () => {
     saveMaxContentChars: jasmine.createSpy('saveMaxContentChars'),
     getMaxGames: jasmine.createSpy('getMaxGames').and.returnValue(10),
     saveMaxGames: jasmine.createSpy('saveMaxGames'),
-    getUpdateDateMode: jasmine.createSpy('getUpdateDateMode').and.returnValue('source'),
+    getUpdateDateMode: jasmine.createSpy('getUpdateDateMode').and.returnValue('auto'),
     saveUpdateDateMode: jasmine.createSpy('saveUpdateDateMode'),
     getSelectedTranslatorId: jasmine.createSpy('getSelectedTranslatorId').and.returnValue(''),
     saveSelectedTranslatorId: jasmine.createSpy('saveSelectedTranslatorId'),
@@ -838,5 +838,56 @@ describe('AdminModToolScannerPageComponent', () => {
     expect(internals.cards()[0].existingPatchTool).toBe('https://example.com/?game=a');
     expect(internals.cards()[1].existingPatchTool).toBe('https://example.com/?game=b');
     expect(mockStatus.show).toHaveBeenCalledWith('อัปเดตเงียบแล้ว 2 รายการ', 'success');
+  });
+
+  it('supports auto update date mode when adding new vs updating existing cards', () => {
+    const internals = component as unknown as {
+      updateDateMode: { (): string };
+      onUpdateDateModeChange: (value: string) => void;
+      openAddTab: (card: Record<string, unknown>) => void;
+    };
+    const openSpy = spyOn(window, 'open');
+    mockScanner.savePrefill.calls.reset();
+    mockScanner.saveUpdateDateMode.calls.reset();
+
+    internals.onUpdateDateModeChange('auto');
+    expect(internals.updateDateMode()).toBe('auto');
+    expect(mockScanner.saveUpdateDateMode).toHaveBeenCalledWith('auto');
+
+    const oldIso = '2025-01-02T03:04:05.000Z';
+    internals.openAddTab({
+      key: 'new:t1:old-game',
+      kind: 'new',
+      translatorId: 't1',
+      translatorName: 'Team',
+      translatorShortName: 'team',
+      gameTitle: 'Old New Game',
+      system: 'GBA',
+      patchVersion: 'v1.0',
+      coverUrl: '',
+      updatedAtIso: oldIso
+    });
+
+    const newCardPayload = mockScanner.savePrefill.calls.mostRecent().args[0] as { updateDate?: string };
+    expect(newCardPayload.updateDate).toBeDefined();
+    expect(newCardPayload.updateDate).not.toBe(oldIso);
+
+    internals.openAddTab({
+      key: 'update:t1:existing-game',
+      kind: 'update',
+      translatorId: 't1',
+      translatorName: 'Team',
+      translatorShortName: 'team',
+      gameTitle: 'Existing Game',
+      system: 'GBA',
+      patchVersion: 'v1.1',
+      coverUrl: '',
+      existingPatchId: 'p1',
+      updatedAtIso: oldIso
+    });
+
+    const updateCardPayload = mockScanner.savePrefill.calls.mostRecent().args[0] as { updateDate?: string };
+    expect(updateCardPayload.updateDate).toBe(oldIso);
+    expect(openSpy).toHaveBeenCalledTimes(2);
   });
 });

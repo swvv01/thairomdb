@@ -378,7 +378,7 @@ export interface ModToolDiffCard {
   updatedAtIso?: string;
 }
 
-export type ScanUpdateDateMode = 'source' | 'now' | 'yesterday' | 'tomorrow';
+export type ScanUpdateDateMode = 'auto' | 'source' | 'now' | 'yesterday' | 'tomorrow';
 
 export interface TranslatorScanLog {
   translatorId: string;
@@ -563,12 +563,29 @@ export function formatCardDateTime(raw: unknown): string {
   return `${yyyy}-${mm}-${dd} ${hh}:${min}`;
 }
 
+function isSameLocalDate(a: Date, b: Date): boolean {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
 export function resolveScanUpdateDateIso(
   mode: ScanUpdateDateMode,
   sourceIso?: string,
-  now = new Date()
+  now = new Date(),
+  cardKind?: ModToolDiffCard['kind']
 ): string {
   switch (mode) {
+    case 'auto': {
+      const parsed = parseCardDate(sourceIso);
+      if (!parsed) return now.toISOString();
+      if (cardKind === 'new' && !isSameLocalDate(parsed, now)) {
+        return now.toISOString();
+      }
+      return parsed.toISOString();
+    }
     case 'source': {
       const parsed = parseCardDate(sourceIso);
       return (parsed ?? now).toISOString();
@@ -980,10 +997,10 @@ export class ModToolScannerService {
 
   getUpdateDateMode(): ScanUpdateDateMode {
     const raw = this.readLocalStorage(UPDATE_DATE_MODE_STORAGE_KEY);
-    if (raw === 'source' || raw === 'now' || raw === 'yesterday' || raw === 'tomorrow') {
+    if (raw === 'auto' || raw === 'source' || raw === 'now' || raw === 'yesterday' || raw === 'tomorrow') {
       return raw;
     }
-    return 'source';
+    return 'auto';
   }
 
   saveUpdateDateMode(mode: ScanUpdateDateMode): void {
