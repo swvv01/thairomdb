@@ -1,4 +1,5 @@
 import { Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Title } from '@angular/platform-browser';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { PatchRepository } from '../repositories/patch.repository';
 import { TranslatorRepository } from '../repositories/translator.repository';
@@ -23,8 +24,10 @@ import { BrowseGridModeService } from '../services/browse-grid-mode.service';
   templateUrl: './browse-page.component.html'
 })
 export class BrowsePageComponent implements OnInit, OnDestroy {
+  private static readonly homeTitle = 'รวมข้อมูล ROM Hack แปลไทย | THAI ROM DB Since 2026';
   private static readonly todayWindowMs = 24 * 60 * 60 * 1000;
   private static readonly weekWindowMs = 7 * 24 * 60 * 60 * 1000;
+  private readonly titleService = inject(Title);
   private readonly patchRepository = inject(PatchRepository);
   private readonly filterState = inject(BrowseFilterStateService);
   private readonly translatorRepository = inject(TranslatorRepository);
@@ -298,6 +301,36 @@ export class BrowsePageComponent implements OnInit, OnDestroy {
     if (playTimeStatus === 'missing') return this.joinRouteLabels('ยังไม่ระบุเวลาเล่น', ...selectedLabels);
     if (playTimeStatus === 'no-max') return this.joinRouteLabels('ยังไม่ระบุเวลาเล่นสูงสุด', ...selectedLabels);
     return this.joinRouteLabels(...selectedLabels) || 'เกมทั้งหมด';
+  });
+
+  private readonly pageTitleEffect = effect(() => {
+    const kind = this.routeKind();
+    let title = BrowsePageComponent.homeTitle;
+    if (kind === 'today') {
+      title = 'อัปเดตวันนี้ - THAI ROM DB';
+    } else if (kind === 'week') {
+      title = 'อัปเดตสัปดาห์นี้ - THAI ROM DB';
+    } else if (kind === 'rom') {
+      title = 'รวมเกมแปลไทย - THAI ROM DB';
+    } else if (kind === 'port') {
+      title = 'PortMaster แปลไทย - THAI ROM DB';
+    } else if (kind === 'walkthrough') {
+      title = 'บทสรุปเกม - THAI ROM DB';
+    } else if (kind === 'library') {
+      title = 'คลังเกม - THAI ROM DB';
+    } else if (kind === 'system') {
+      const system = this.selectedSystem()?.trim() ?? '';
+      title = system ? `${system} - THAI ROM DB` : 'เครื่องเกม - THAI ROM DB';
+    } else if (kind === 'translator') {
+      const translator = this.translators().find((item) => item.id === this.selectedTranslatorId())?.name.trim() ?? '';
+      title = translator ? `${translator} - THAI ROM DB` : 'ทีมแปล - THAI ROM DB';
+    } else if (kind === 'tag') {
+      const slug = this.routeSlug();
+      const decoded = slug ? decodeURIComponent(slug) : '';
+      const tag = this.tags().find((item) => item.slug === decoded)?.name.trim() ?? '';
+      title = tag ? `${tag} - THAI ROM DB` : 'หมวดหมู่ - THAI ROM DB';
+    }
+    this.titleService.setTitle(title);
   });
 
   private joinRouteLabels(...labels: string[]): string {

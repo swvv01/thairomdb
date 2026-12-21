@@ -180,7 +180,7 @@ export class DonationsPageComponent implements OnInit {
   });
 
   ngOnInit(): void {
-    this.titleService.setTitle('รายการสนับสนุน - ROM Collector');
+    this.titleService.setTitle('รายการสนับสนุน - THAI ROM DB');
     void this.loadDonations();
   }
 

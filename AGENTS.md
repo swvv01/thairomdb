@@ -136,6 +136,7 @@ Never attach `visibilitychange` or `window.focus` listeners to programmatically 
 ## Hash Routing & External Tab Links
 
 The app uses `withHashLocation()` in `web/src/app/app.config.ts`. Never pass raw internal paths (such as `'/add?prefill=...'`) directly to `window.open()`; doing so drops the `#/` hash and lands on `/`. Always build internal URLs via `Location.prepareExternalUrl(...)` (from `@angular/common`) before calling `window.open()`.
+- For Facebook/social Open Graph preview gotchas (why `Title` doesn't affect Facebook, `<meta refresh>` / `window.location.replace` redirect traps in Create Post, and R2 cache/quota notes), refer to `rules/social-sharing-og.md`.
 
 ## Angular `<select>` Default Binding
 
