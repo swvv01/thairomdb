@@ -1123,4 +1123,125 @@ describe('PatchCardListComponent', () => {
       expect(fixture.nativeElement.querySelector('.patch-card-container')).not.toBeNull();
     });
   });
+
+  describe('Cover patch link and mobile patch button', () => {
+    it('opens patchTool before patchFileUrl when clicking cover on desktop', () => {
+      spyOn(component as any, 'isMobile').and.returnValue(false);
+      const openSpy = spyOn(window, 'open');
+      component.patches = [{
+        ...basePatch,
+        patchTool: 'https://example.com/tool',
+        patchFileUrl: 'https://example.com/patch'
+      }];
+      fixture.detectChanges();
+
+      const coverWrap = fixture.nativeElement.querySelector('.patch-cover-wrap') as HTMLElement;
+      expect(coverWrap.classList.contains('patch-cover-wrap--link')).toBeTrue();
+      expect(coverWrap.getAttribute('role')).toBe('link');
+      expect(coverWrap.getAttribute('title')).toBe('เปิด Patch Tool');
+      expect(coverWrap.getAttribute('aria-label')).toBe('เปิด Patch Tool');
+
+      coverWrap.click();
+      expect(openSpy).toHaveBeenCalledWith('https://example.com/tool', '_blank', 'noopener,noreferrer');
+    });
+
+    it('falls back to patchFileUrl when patchTool is empty or whitespace on desktop', () => {
+      spyOn(component as any, 'isMobile').and.returnValue(false);
+      const openSpy = spyOn(window, 'open');
+      component.patches = [{
+        ...basePatch,
+        patchTool: '   ',
+        patchFileUrl: 'https://example.com/patch'
+      }];
+      fixture.detectChanges();
+
+      const coverWrap = fixture.nativeElement.querySelector('.patch-cover-wrap') as HTMLElement;
+      expect(coverWrap.classList.contains('patch-cover-wrap--link')).toBeTrue();
+      expect(coverWrap.getAttribute('title')).toBe('เปิด Patch');
+      expect(coverWrap.getAttribute('aria-label')).toBe('เปิด Patch');
+
+      coverWrap.click();
+      expect(openSpy).toHaveBeenCalledWith('https://example.com/patch', '_blank', 'noopener,noreferrer');
+    });
+
+    it('does nothing and omits link attributes when neither patchTool nor patchFileUrl exists on desktop', () => {
+      spyOn(component as any, 'isMobile').and.returnValue(false);
+      const openSpy = spyOn(window, 'open');
+      component.patches = [{
+        ...basePatch,
+        patchTool: '',
+        patchFileUrl: '   '
+      }];
+      fixture.detectChanges();
+
+      const coverWrap = fixture.nativeElement.querySelector('.patch-cover-wrap') as HTMLElement;
+      expect(coverWrap.classList.contains('patch-cover-wrap--link')).toBeFalse();
+      expect(coverWrap.getAttribute('role')).toBeNull();
+      expect(coverWrap.getAttribute('title')).toBeNull();
+      expect(coverWrap.getAttribute('aria-label')).toBeNull();
+
+      coverWrap.click();
+      expect(openSpy).not.toHaveBeenCalled();
+    });
+
+    it('keeps opening detail modal on mobile cover click instead of window.open', () => {
+      spyOn(component as any, 'isMobile').and.returnValue(true);
+      const openSpy = spyOn(window, 'open');
+      component.patches = [{
+        ...basePatch,
+        patchTool: 'https://example.com/tool'
+      }];
+      fixture.detectChanges();
+
+      const coverWrap = fixture.nativeElement.querySelector('.patch-cover-wrap') as HTMLElement;
+      expect(coverWrap.classList.contains('patch-cover-wrap--link')).toBeFalse();
+      expect(coverWrap.getAttribute('role')).toBe('button');
+
+      coverWrap.click();
+      fixture.detectChanges();
+
+      expect(openSpy).not.toHaveBeenCalled();
+      expect(fixture.nativeElement.querySelector('.patch-detail-dialog')).not.toBeNull();
+    });
+
+    it('renders mobile patch link button after bookmark and before share when patchTool or patchFileUrl exists', () => {
+      component.canEdit = true;
+      component.patches = [{
+        ...basePatch,
+        patchTool: 'https://example.com/tool',
+        patchFileUrl: 'https://example.com/patch'
+      }];
+      fixture.detectChanges();
+
+      const leftActions = fixture.nativeElement.querySelector('.patch-card__actions-left') as HTMLElement;
+      const bookmarkBtn = leftActions.querySelector('.patch-card__action-btn--bookmark') as HTMLElement;
+      const patchBtn = leftActions.querySelector('.patch-card__action-btn--patch') as HTMLAnchorElement;
+      const shareBtn = leftActions.querySelector('.patch-card__action-btn--share') as HTMLElement;
+      const editBtn = leftActions.querySelector('.patch-card__action-btn--edit') as HTMLElement;
+
+      expect(patchBtn).not.toBeNull();
+      expect(patchBtn.getAttribute('href')).toBe('https://example.com/tool');
+      expect(patchBtn.getAttribute('target')).toBe('_blank');
+      expect(patchBtn.getAttribute('rel')).toBe('noopener noreferrer');
+      expect(patchBtn.getAttribute('title')).toBe('เปิด Patch Tool');
+      expect(patchBtn.getAttribute('aria-label')).toBe('เปิด Patch Tool');
+      expect(patchBtn.querySelector('i.fa-up-right-from-square')).not.toBeNull();
+
+      expect(bookmarkBtn.compareDocumentPosition(patchBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(patchBtn.compareDocumentPosition(shareBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(shareBtn.compareDocumentPosition(editBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('does not render mobile patch link button when neither patchTool nor patchFileUrl exists', () => {
+      component.canEdit = true;
+      component.patches = [{
+        ...basePatch,
+        patchTool: '',
+        patchFileUrl: ''
+      }];
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('.patch-card__action-btn--patch')).toBeNull();
+    });
+  });
 });

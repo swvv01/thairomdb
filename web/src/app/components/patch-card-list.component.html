@@ -44,7 +44,8 @@
   </div>
 </section>
 } @else {
-<section class="patch-card-container w-full" [class.patch-card-container--full]="forceCardMode" aria-label="Game patch cards">
+<section class="patch-card-container w-full" [class.patch-card-container--full]="forceCardMode"
+  aria-label="Game patch cards">
   @for (patch of patches; track patch.id; let index = $index) {
   <ng-container
     *ngTemplateOutlet="patchCard; context: { patch: patch, priorityImage: index === 0, inDialog: false }"></ng-container>
@@ -62,9 +63,12 @@
     </div>
 
     <div class="patch-cover-col">
-      <div class="patch-cover-wrap" (click)="onCoverClick(patch)" (keydown.enter)="onCoverClick(patch)"
-        [attr.tabindex]="(!inDialog && isMobile()) ? 0 : null" [attr.role]="(!inDialog && isMobile()) ? 'button' : null"
-        [attr.aria-label]="(!inDialog && isMobile()) ? ('ดูรายละเอียดเกม ' + patch.gameTitle) : null">
+      <div class="patch-cover-wrap" [class.patch-cover-wrap--link]="!isMobile() && !!coverPatchTarget(patch)"
+        (click)="onCoverClick(patch)" (keydown.enter)="onCoverClick(patch)"
+        [attr.tabindex]="(!inDialog && isMobile()) || (!isMobile() && coverPatchTarget(patch)) ? 0 : null"
+        [attr.role]="(!inDialog && isMobile()) ? 'button' : (!isMobile() && coverPatchTarget(patch) ? 'link' : null)"
+        [attr.title]="!isMobile() ? (coverPatchTarget(patch)?.label ?? null) : null"
+        [attr.aria-label]="(!inDialog && isMobile()) ? ('ดูรายละเอียดเกม ' + patch.gameTitle) : (!isMobile() ? (coverPatchTarget(patch)?.label ?? null) : null)">
         <div class="patch-cover-frame">
           <div class="patch-cover-placeholder" [class.patch-cover-placeholder--hidden]="loadedImages().has(patch.id)"
             aria-hidden="true">
@@ -96,13 +100,19 @@
               <i [class]="libraryService.isInLibrary(patch.id) ? 'fa-solid fa-bookmark' : 'fa-regular fa-bookmark'"
                 aria-hidden="true"></i>
             </button>
+            @if (coverPatchTarget(patch); as patchTarget) {
+            <a class="button patch-card__action-btn patch-card__action-btn--patch" [href]="patchTarget.url"
+              target="_blank" rel="noopener noreferrer" [attr.aria-label]="patchTarget.label"
+              [attr.title]="patchTarget.label">
+              <i class="fa-solid fa-up-right-from-square" aria-hidden="true"></i>
+            </a>
+            }
             <button type="button" class="button patch-card__action-btn patch-card__action-btn--share"
-              [disabled]="sharingPatchId() === patch.id"
-              [attr.aria-label]="'แชร์เกม ' + patch.gameTitle"
-              title="แชร์"
+              [disabled]="sharingPatchId() === patch.id" [attr.aria-label]="'แชร์เกม ' + patch.gameTitle" title="แชร์"
               (click)="sharePatch(patch)">
               <i class="fa-solid fa-share-nodes" aria-hidden="true"></i>
             </button>
+
             @if (canEdit) {
             <a class="button btn-primary patch-card__action-btn patch-card__action-btn--edit"
               [routerLink]="['/add', patch.id]" target="_blank" rel="noopener noreferrer" aria-label="แก้ไข"
@@ -147,9 +157,7 @@
             aria-hidden="true"></i>
         </button>
         <button type="button" class="button patch-card__action-btn patch-card__action-btn--share"
-          [disabled]="sharingPatchId() === patch.id"
-          [attr.aria-label]="'แชร์เกม ' + patch.gameTitle"
-          title="แชร์"
+          [disabled]="sharingPatchId() === patch.id" [attr.aria-label]="'แชร์เกม ' + patch.gameTitle" title="แชร์"
           (click)="sharePatch(patch)">
           <i class="fa-solid fa-share-nodes" aria-hidden="true"></i>
         </button>
@@ -318,10 +326,8 @@
             aria-hidden="true"></i>
         </button>
         <button type="button" class="button patch-card__action-btn patch-card__action-btn--share"
-          [disabled]="sharingPatchId() === detailPatch.id"
-          [attr.aria-label]="'แชร์เกม ' + detailPatch.gameTitle"
-          title="แชร์"
-          (click)="sharePatch(detailPatch)">
+          [disabled]="sharingPatchId() === detailPatch.id" [attr.aria-label]="'แชร์เกม ' + detailPatch.gameTitle"
+          title="แชร์" (click)="sharePatch(detailPatch)">
           <i class="fa-solid fa-share-nodes" aria-hidden="true"></i>
         </button>
         @if (canEdit) {

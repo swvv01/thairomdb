@@ -108,9 +108,26 @@ export class PatchCardListComponent implements AfterViewInit, OnDestroy {
     return typeof window !== 'undefined' && window.matchMedia('(max-width: 34rem)').matches;
   }
 
+  protected coverPatchTarget(patch: Patch): { url: string; label: string } | null {
+    const patchTool = patch.patchTool?.trim();
+    if (patchTool) {
+      return { url: patchTool, label: 'เปิด Patch Tool' };
+    }
+    const patchFileUrl = patch.patchFileUrl?.trim();
+    if (patchFileUrl) {
+      return { url: patchFileUrl, label: 'เปิด Patch' };
+    }
+    return null;
+  }
+
   protected onCoverClick(patch: Patch): void {
     if (this.isMobile()) {
       this.openDetailModal(patch);
+      return;
+    }
+    const target = this.coverPatchTarget(patch);
+    if (target && typeof window !== 'undefined') {
+      window.open(target.url, '_blank', 'noopener,noreferrer');
     }
   }
 

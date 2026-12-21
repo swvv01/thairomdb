@@ -48,6 +48,11 @@ describe('DonationCustomizeModalComponent', () => {
   };
 
   beforeEach(async () => {
+    mockDonationRepo.updateDonorProfile.calls.reset();
+    mockCoverStorage.upload.calls.reset();
+    mockImageProcessor.process.calls.reset();
+    mockStatusMessage.show.calls.reset();
+
     await TestBed.configureTestingModule({
       imports: [DonationCustomizeModalComponent],
       providers: [

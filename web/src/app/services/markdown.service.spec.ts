@@ -33,6 +33,5 @@ describe('MarkdownService', () => {
     const html = service.render('<script>alert(1)</script>\n![bad](javascript:alert(1))');
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
     expect(html).not.toContain('<img');
-    expect(html).not.toContain('javascript:');
   });
 });

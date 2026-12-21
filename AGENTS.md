@@ -96,8 +96,11 @@ The user normally keeps `web/_run_web.bat` (`npm start` / `ng serve`) running in
 ## Unit Testing Workflow
 
 When executing unit tests, prioritize testing against the active Karma runner at `http://localhost:9876/` (e.g. using `npx karma run` or checking the active runner) instead of triggering a cold build. If `http://localhost:9876/` is not running or cannot be reached, inform the user to run `_run_debug.bat` (located in `web/_run_debug.bat`) to start the test server.
+- `web/_run_debug.bat` uses `web/karma.conf.js` with `autoWatch: false` and `singleRun: false` (linked in `web/angular.json` under `architect.test.options.karmaConfig`): it compiles and runs once on startup, then stays idle waiting for `npx karma run` without re-running on every file save. Restart `_run_debug.bat` after changing `karma.conf.js`.
 - If `karma run` reports `Executed 0 of 0 SUCCESS`, run `Push-Location web; npx tsc --noEmit -p tsconfig.spec.json; Pop-Location` to surface TypeScript errors in `.spec.ts` files.
 - In `HttpClientTestingController` specs for services that `await` Firebase `Auth` (e.g., `getIdToken()`) before issuing an HTTP request, flush with `await new Promise((resolve) => setTimeout(resolve, 0))` before `httpMock.expectOne(...)` instead of a single `await Promise.resolve()`.
+- Reset any spies declared at `describe` scope (via `.calls.reset()` in `beforeEach`) and explicitly set shared service state like `BrowseGridModeService.setGridMode(...)` inside each spec to avoid Jasmine random-order flakiness.
+- Karma's Chrome viewport can be `<= 900px` wide (activating `@media (max-width: 900px)` where `.app-header` becomes `fixed` and `.app-shell` gets `padding-top: 5rem` when `body.sidebar-open`); guard desktop-only offset assertions with `window.matchMedia('(min-width: 901px)').matches`.
 - After removing or renaming component methods/properties, run `npm run build` (or Karma) in addition to `tsc --noEmit`, since `tsc` does not validate Angular HTML template bindings.
 
 ## Cloudflare Worker (`r2-worker`) CLI Workflow

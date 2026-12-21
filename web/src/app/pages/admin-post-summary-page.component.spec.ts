@@ -395,10 +395,10 @@ describe('AdminPostSummaryPageComponent', () => {
     const fillRectSpy = spyOn(ctx, 'fillRect').and.callThrough();
     const fillTextSpy = spyOn(ctx, 'fillText').and.callThrough();
 
-    // 5 columns on 1338px width:
+    // 5 columns on 1338px width, starting fade at column 1 for full-width bar:
     // margin = 16, gap = 14, colWidth = 250
     // Last column left = 1072, center = 1072 + 125 = 1197
-    drawBrandingOverlay(ctx, 1338, 1000, null, 5);
+    drawBrandingOverlay(ctx, 1338, 1000, null, 5, 1);
 
     // Verify background box spans full width (starts at 0, width = 1338)
     const fullWidthBarCall = fillRectSpy.calls.all().find(c => c.args[0] === 0 && c.args[2] === 1338);
@@ -427,16 +427,21 @@ describe('AdminPostSummaryPageComponent', () => {
 
   it('manages fadeStartColumn, stepping, and label formatting correctly', () => {
     (component as any).customColumns.set(5);
-    expect(component['fadeStartColumn']()).toBe(1);
-    expect(component['fadeStartLabel']()).toContain('คอลัมน์ 1 (เต็มภาพ)');
+    expect(component['fadeStartColumn']()).toBe(DEFAULT_FADE_START_COLUMN);
+    expect(component['fadeStartLabel']()).toContain(`คอลัมน์ ${DEFAULT_FADE_START_COLUMN}`);
 
     // Step up
     component['incrementFadeStart']();
-    expect(component['fadeStartColumn']()).toBe(2);
+    expect(component['fadeStartColumn']()).toBe(DEFAULT_FADE_START_COLUMN + 1);
 
-    // Step down
+    // Step down back to default
+    component['decrementFadeStart']();
+    expect(component['fadeStartColumn']()).toBe(DEFAULT_FADE_START_COLUMN);
+
+    // Step down to 1 (full image)
     component['decrementFadeStart']();
     expect(component['fadeStartColumn']()).toBe(1);
+    expect(component['fadeStartLabel']()).toContain('คอลัมน์ 1 (เต็มภาพ)');
 
     // Cannot step below 1
     component['decrementFadeStart']();
@@ -498,9 +503,9 @@ describe('AdminPostSummaryPageComponent', () => {
   });
 
   it('should expose customizable constants with expected default values', () => {
-    expect(FILLER_IMAGE_OPACITY).toBe(0.8);
-    expect(LOGO_BG_OPACITY).toBe(0.5);
-    expect(DEFAULT_FADE_START_COLUMN).toBe(1);
+    expect(FILLER_IMAGE_OPACITY).toBe(0.7);
+    expect(LOGO_BG_OPACITY).toBe(0.8);
+    expect(DEFAULT_FADE_START_COLUMN).toBe(2);
   });
 
   it('should sort columns descending by height and fill shorter columns with sequential images at 0.8 opacity', () => {

@@ -1501,7 +1501,7 @@ describe('AdminPatchPageComponent - Clipboard Paste', () => {
       expect(label.classList.contains('required')).toBeTrue();
     });
 
-    it('renders Patch section before Patch Tool in the template DOM', () => {
+    it('renders Patch Tool section before Patch in the template DOM', () => {
       fixture.detectChanges();
       const patchSection = fixture.nativeElement.querySelector('#section-patch');
       const patchToolInput = fixture.nativeElement.querySelector('input[formControlName="patchTool"]');
@@ -1509,8 +1509,8 @@ describe('AdminPatchPageComponent - Clipboard Paste', () => {
 
       expect(patchSection).toBeTruthy();
       expect(patchToolContainer).toBeTruthy();
-      // Compare document position: patchSection should precede patchToolContainer
-      const position = patchSection.compareDocumentPosition(patchToolContainer);
+      // Compare document position: patchToolContainer should precede patchSection
+      const position = patchToolContainer.compareDocumentPosition(patchSection);
       expect(position & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 

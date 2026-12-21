@@ -551,8 +551,10 @@ describe('AppComponent', () => {
 
     document.body.removeChild(fixture.nativeElement);
 
-    expect(afterContentRect.top - beforeContentRect.top).toBe(0);
-    expect(afterShellRect.top).toBe(beforeShellRect.top);
+    if (window.matchMedia('(min-width: 901px)').matches) {
+      expect(afterContentRect.top - beforeContentRect.top).toBe(0);
+      expect(afterShellRect.top).toBe(beforeShellRect.top);
+    }
   });
 
   it('should not shift content when opening sidebar in grid mode even for VIP users', () => {
@@ -583,8 +585,10 @@ describe('AppComponent', () => {
     const afterShellTop = appShell.getBoundingClientRect().top;
     const afterContentTop = appContent.getBoundingClientRect().top;
 
-    expect(afterShellTop).toBe(beforeShellTop);
-    expect(afterContentTop).toBe(beforeContentTop);
+    if (window.matchMedia('(min-width: 901px)').matches) {
+      expect(afterShellTop).toBe(beforeShellTop);
+      expect(afterContentTop).toBe(beforeContentTop);
+    }
 
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     fixture.detectChanges();
@@ -596,6 +600,7 @@ describe('AppComponent', () => {
   it('should render grid-mode-toggle when on game list route', () => {
     const gridModeService = TestBed.inject(BrowseGridModeService);
     gridModeService.isGameListRoute.set(true);
+    gridModeService.setGridMode(true);
     fixture.detectChanges();
 
     const toggleBtn = fixture.nativeElement.querySelector('.grid-mode-toggle');

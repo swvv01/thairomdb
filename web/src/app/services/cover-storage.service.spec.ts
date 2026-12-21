@@ -56,6 +56,7 @@ describe('CoverStorageService', () => {
     const filename = 'cover_max250px_123456.webp';
 
     const uploadPromise = service.upload('patch-1', blob, filename);
+    await new Promise((resolve) => setTimeout(resolve, 0));
 
     const req = httpMock.expectOne(`${environment.r2?.workerUrl}/upload`);
     expect(req.request.method).toBe('POST');
@@ -71,6 +72,7 @@ describe('CoverStorageService', () => {
     const filename = 'cover_max250px_123456.png';
 
     const uploadPromise = service.upload('patch-1', blob, filename);
+    await new Promise((resolve) => setTimeout(resolve, 0));
 
     const req = httpMock.expectOne(`${environment.r2?.workerUrl}/upload`);
     expect(req.request.method).toBe('POST');
