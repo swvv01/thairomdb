@@ -23,17 +23,16 @@
               [disabled]="scanning()" />
 
             @if (translatorAutocompleteOpen()) {
-            <ul id="scanner-translator-options" role="listbox"
-              class="autocomplete-list absolute z-20 w-full mt-1 max-h-64 overflow-y-auto list-none p-0 m-0">
+            <ul id="scanner-translator-options" role="listbox" class="app-autocomplete__list">
               @for (t of filteredModToolTranslators(); track t.id) {
               <li>
-                <button type="button" role="option" class="autocomplete-option w-full text-left px-3 py-2 text-base"
+                <button type="button" role="option" class="app-autocomplete__option text-base"
                   [attr.aria-selected]="selectedTranslatorId() === t.id" (click)="selectTranslator(t)">
                   {{ t.shortName }} - {{ t.name }}
                 </button>
               </li>
               } @empty {
-              <li class="px-3 py-2 text-base text-[var(--color-text-muted)]">ไม่พบทีมแปลที่ตรงกัน</li>
+              <li class="app-autocomplete__empty text-base">ไม่พบทีมแปลที่ตรงกัน</li>
               }
             </ul>
             }

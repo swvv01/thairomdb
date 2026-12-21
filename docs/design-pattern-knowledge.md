@@ -329,6 +329,18 @@
 2. **ใช้ `<div>` + `<label>` แทน `<fieldset>` + `<legend>`:**
    - หลีกเลี่ยงการครอบกลุ่มฟิลด์ด้วย `<fieldset>` / `<legend>` ที่มีเส้นกรอบแยก (เช่น ส่วนหมวดหมู่) ให้ใช้โครงสร้าง `<div>` + `<label>` เหมือนฟิลด์อื่นๆ ในฟอร์มเพื่อความเป็นระเบียบและสอดคล้องกันทั้งหน้า
 
+### 3.7 Shared Autocomplete & Select Dropdown Pattern (รูปแบบ Dropdown กลาง)
+
+เพื่อไม่ให้รายการตอนเปิดกลืนกับพื้นหลังหน้าเว็บ (`--color-surface`) และลด CSS ซ้ำซ้อนในแต่ละหน้า:
+1. **ใช้ class กลางจาก `web/src/styles.css`:** สำหรับ autocomplete dropdown ให้ใช้ `.app-autocomplete__list`, `.app-autocomplete__option`, `.app-autocomplete__item--active` และ `.app-autocomplete__empty` แทนการเขียนสไตล์ list/option แยกในไฟล์ `.component.css` (หากมีข้อความ empty state เป็น `<p>` นอก `<ul>` ให้เพิ่มเฉพาะตำแหน่ง `position: absolute` ในไฟล์คอมโพเนนต์นั้น)
+2. **คู่สี Accent สำหรับรายการตอนเปิดเท่านั้น:**
+   - **สถานะปกติ** (`.app-autocomplete__list`, `.app-autocomplete__option`, `.app-autocomplete__empty`, `select option`): ใช้ `background: var(--color-accent);` คู่กับ `color: var(--color-accent-text);`
+   - **สถานะ hover / focus / active / checked**: ใช้ `background: var(--color-accent-hover);` คู่กับ `color: var(--color-accent-text);` — **ห้ามใช้** `color: var(--color-surface)` เป็นสีตัวอักษรบนพื้น `--color-accent` เพราะ contrast ต่ำในบางธีม
+   - **ไม่แตะ**สไตล์ของ `<input>`, `<select>` ตอนปิด หรือปุ่มล้างค่า (`x`) เมื่อปรับสีรายการ dropdown
+3. **ข้อควรระวังสำหรับธีม `classic-blue` และ native `<option>`:**
+   - `body[data-theme='classic-blue'] .button` จะใส่เส้นขอบ 3D bevel และเงาให้กับ `<button>` ดังนั้นต้องคง override `body[data-theme='classic-blue'] .app-autocomplete__option` ไว้ใน `web/src/styles.css` เพื่อล้าง border/shadow
+   - สีของ native `select option` (โดยเฉพาะ `:hover` และ `:checked`) อาจแสดงผลต่างกันตามเบราว์เซอร์และ OS บนมือถือ
+
 ---
 
 ## 4. Typography & Font Compatibility Rules

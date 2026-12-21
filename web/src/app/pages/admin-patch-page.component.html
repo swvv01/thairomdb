@@ -40,15 +40,15 @@
               [disabled]="loadingData" />
             <input formControlName="translatorId" type="hidden" />
             @if (translatorAutocompleteOpen && filteredTranslatorOptions().length > 0) {
-            <ul id="translator-options" class="tag-autocomplete__list" role="listbox">
+            <ul id="translator-options" class="app-autocomplete__list" role="listbox">
               @for (translator of filteredTranslatorOptions(); track translator.id) {
-              <li><button class="button" type="button" role="option" (click)="selectTranslator(translator)">{{
+              <li><button class="app-autocomplete__option button" type="button" role="option" (click)="selectTranslator(translator)">{{
                   translatorLabel(translator)
                   }}</button></li>
               }
             </ul>
             } @else if (translatorAutocompleteOpen) {
-            <p class="tag-autocomplete__empty">ไม่พบทีมแปลที่ตรงกัน</p>
+            <p class="app-autocomplete__empty tag-autocomplete__empty">ไม่พบทีมแปลที่ตรงกัน</p>
             }
           </div>
         </div>
@@ -65,15 +65,15 @@
               [attr.aria-expanded]="systemAutocompleteOpen" aria-controls="system-options" [disabled]="loadingData" />
             <input formControlName="system" type="hidden" />
             @if (systemAutocompleteOpen && filteredSystemOptions().length > 0) {
-            <ul id="system-options" class="tag-autocomplete__list" role="listbox">
+            <ul id="system-options" class="app-autocomplete__list" role="listbox">
               @for (system of filteredSystemOptions(); track system.id) {
-              <li><button type="button" class="button" role="option" (click)="selectSystem(system)">{{
+              <li><button type="button" class="app-autocomplete__option button" role="option" (click)="selectSystem(system)">{{
                   systemLabel(system)
                   }}</button></li>
               }
             </ul>
             } @else if (systemAutocompleteOpen) {
-            <p class="tag-autocomplete__empty">ไม่พบเครื่องเกมที่ตรงกัน</p>
+            <p class="app-autocomplete__empty tag-autocomplete__empty">ไม่พบเครื่องเกมที่ตรงกัน</p>
             }
           </div>
         </div>
@@ -133,14 +133,14 @@
               (focus)="openTagAutocomplete()" (input)="onTagInput($any($event.target).value)"
               (keydown.enter)="$event.preventDefault(); createTag()" autocomplete="off" [disabled]="loadingData" />
             @if (tagAutocompleteOpen && filteredTagSuggestions().length > 0) {
-            <ul class="tag-autocomplete__list" role="listbox">
+            <ul class="app-autocomplete__list" role="listbox">
               @for (tag of filteredTagSuggestions(); track tag.id) {
-              <li><button class="button" type="button" role="option" (click)="selectTag(tag)">{{ tag.name }}</button>
+              <li><button class="app-autocomplete__option button" type="button" role="option" (click)="selectTag(tag)">{{ tag.name }}</button>
               </li>
               }
             </ul>
             } @else if (tagAutocompleteOpen && newTagName.trim()) {
-            <p class="tag-autocomplete__empty">ไม่พบ tag ที่ตรงกัน — กด “เพิ่ม tag” เพื่อสร้างใหม่</p>
+            <p class="app-autocomplete__empty tag-autocomplete__empty">ไม่พบ tag ที่ตรงกัน — กด “เพิ่ม tag” เพื่อสร้างใหม่</p>
             }
           </div>
         </div>

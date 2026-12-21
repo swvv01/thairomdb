@@ -46,19 +46,19 @@
           aria-label="ล้างทีมแปล" title="ล้างทีมแปล">x</button>
         }
         @if (translatorOpen) {
-        <ul id="filter-translator-options" class="control-autocomplete__list" role="listbox">
-          <li [class.control-autocomplete__item--active]="highlightedTranslatorIndex === -1">
-            <button class="control-autocomplete__option button" type="button" role="option"
+        <ul id="filter-translator-options" class="app-autocomplete__list" role="listbox">
+          <li [class.app-autocomplete__item--active]="highlightedTranslatorIndex === -1">
+            <button class="app-autocomplete__option button" type="button" role="option"
               (click)="selectTranslator(null)">ทุกทีม</button>
           </li>
           @for (translator of filteredTranslators(); track translator.id; let i = $index) {
-          <li [class.control-autocomplete__item--active]="highlightedTranslatorIndex === i">
-            <button class="control-autocomplete__option button" type="button" role="option"
+          <li [class.app-autocomplete__item--active]="highlightedTranslatorIndex === i">
+            <button class="app-autocomplete__option button" type="button" role="option"
               (click)="selectTranslator(translator)">{{ translator.name }} ({{ getTranslatorCount(translator) }})</button>
           </li>
           }
           @if (filteredTranslators().length === 0) {
-          <li class="control-autocomplete__empty">ไม่พบทีมแปลที่ตรงกัน</li>
+          <li class="app-autocomplete__empty">ไม่พบทีมแปลที่ตรงกัน</li>
           }
         </ul>
         }
@@ -78,19 +78,19 @@
           aria-label="ล้างเครื่องเกม" title="ล้างเครื่องเกม">x</button>
         }
         @if (systemOpen) {
-        <ul id="filter-system-options" class="control-autocomplete__list" role="listbox">
-          <li [class.control-autocomplete__item--active]="highlightedSystemIndex === -1">
-            <button class="control-autocomplete__option button" type="button" role="option"
+        <ul id="filter-system-options" class="app-autocomplete__list" role="listbox">
+          <li [class.app-autocomplete__item--active]="highlightedSystemIndex === -1">
+            <button class="app-autocomplete__option button" type="button" role="option"
               (click)="selectSystem(null)">ทุกเครื่อง</button>
           </li>
           @for (sys of filteredSystems(); track sys.shortName; let i = $index) {
-          <li [class.control-autocomplete__item--active]="highlightedSystemIndex === i">
-            <button class="control-autocomplete__option button" type="button" role="option"
+          <li [class.app-autocomplete__item--active]="highlightedSystemIndex === i">
+            <button class="app-autocomplete__option button" type="button" role="option"
               (click)="selectSystem(sys)">{{ sys.name }} ({{ getSystemCount(sys) }})</button>
           </li>
           }
           @if (filteredSystems().length === 0) {
-          <li class="control-autocomplete__empty">ไม่พบเครื่องเกมที่ตรงกัน</li>
+          <li class="app-autocomplete__empty">ไม่พบเครื่องเกมที่ตรงกัน</li>
           }
         </ul>
         }

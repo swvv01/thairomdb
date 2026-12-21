@@ -87,45 +87,13 @@ label.required::before {
   position: relative;
 }
 
-.tag-autocomplete__list {
-  position: absolute;
-  z-index: 10;
-  width: 100%;
-  margin: .25rem 0 0;
-  padding: 0;
-  list-style: none;
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
-  overflow: hidden;
-}
-
-.tag-autocomplete__list li {
-  margin: 0;
-}
-
-.tag-autocomplete__list button {
-  display: block;
-  width: 100%;
-  padding: .55rem .65rem;
-  color: var(--color-text);
-  text-align: left;
-}
-
-.tag-autocomplete__list button:hover,
-.tag-autocomplete__list button:focus {
-  background: var(--color-accent);
-  color: var(--color-surface);
-}
-
 .tag-autocomplete__empty {
   position: absolute;
   z-index: 10;
   width: 100%;
   margin-top: .25rem;
   border: 1px solid var(--color-border);
-  background: var(--color-surface);
-  padding: .55rem .65rem;
-  color: var(--color-text-muted);
+  box-shadow: 2px 2px 0 var(--color-shadow);
 }
 
 .quick-tags-container {
